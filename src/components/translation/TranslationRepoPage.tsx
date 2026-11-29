@@ -304,9 +304,16 @@ export const TranslationRepoPage: React.FC = () => {
     const seen = new Set<string>();
     const results: Entry[] = [];
     for (const entry of pool) {
-      // В результатах оставляем только папки эпизодов (story/<эпизод>),
-      // а не вложенные служебные каталоги.
-      if (entry.type === 'dir' && entry.path.split('/').length !== 5) continue;
+      // В результатах оставляем папки эпизодов и файлы сцен: искать нужно
+      // и «act55side», и `story/main/main_5`, и конкретный
+      // `level_main_05-10_beg_nep0num.csv`. Служебные каталоги отсекаем.
+      const parts = entry.path.split('/');
+      const depth = parts.length;
+      const isEpisodeDir =
+        entry.type === 'dir' &&
+        (depth === 3 || depth === 4 || (depth === 5 && parts[3] === 'main'));
+      const isSceneFile = entry.type === 'file' && depth >= 4;
+      if (!isEpisodeDir && !isSceneFile) continue;
       const haystack = [entry.name, entry.path, ...aliasesOf(entry)]
         .join(' ')
         .toLowerCase();
