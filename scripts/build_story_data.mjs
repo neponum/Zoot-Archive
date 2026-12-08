@@ -85,6 +85,7 @@ const MIXSTORY = 'https://torappu.prts.wiki/assets/mixstory';
  */
 const CN_ART_SLUGS = {
   act55side: 'time_set_forth',
+  act56side: 'stars_dont_sleep',
 };
 
 /**
@@ -344,6 +345,7 @@ const STORY_LINES = [
       '眠于树影之中',
       '雅赛努斯复仇记',
       '丛林症结',
+      '星星不愿入睡',
     ],
   },
 ];
@@ -544,9 +546,15 @@ async function build() {
         process.stdout.write(`   ⚠ ${line.code}: не найдено событие «${cnName}»\n`);
         continue;
       }
-      list.push({ id, entry: reviewEn[id] });
+      list.push({
+        id,
+        entry: reviewEn[id],
+        // Свежие CN-события ещё не попали в EN-таблицы: без CN-времени они
+        // сортировались в начало линии и получали номер 01.
+        startTime: reviewEn[id]?.startTime ?? reviewCn[id]?.startTime ?? 0,
+      });
     }
-    list.sort((a, b) => (a.entry?.startTime ?? 0) - (b.entry?.startTime ?? 0));
+    list.sort((a, b) => a.startTime - b.startTime);
 
     const lineChapters = [];
     for (const item of list) {

@@ -6345,7 +6345,7 @@ export const STORYMAP_DATA: {
       "bgid": "storybg_yet_another_wave",
       "main": false,
       "group": "act52side",
-      "desc": "",
+      "desc": "伊比利亚人重新聚集于海岸，黄金时代的旧都——雷亚-伊比利亚的中心城区打捞在即。克莱门莎和卡门出席启动仪式，而暗处，深海教徒也在行动。\n惩戒军德鲁莎对打捞中心的技术工产生了怀疑。另一边，新官上任的克莱门莎意识到岛民与伊比利亚人之间的矛盾不容小觑。\n德鲁莎怀疑技术工阿奎拉参与了非法行动，纳乔与克莱门莎为其解围。教堂内，阿奎拉的互助会导师露出真身，他正是深海主教奥卢斯。",
       "tags": [],
       "rewardOp": null,
       "episodes": []
@@ -7442,7 +7442,7 @@ export const STORYMAP_DATA: {
       "bgid": "storybg_till_the_lands_become_an_orange",
       "main": false,
       "group": "act53side",
-      "desc": "",
+      "desc": "带着将丢件的罗德岛解密器补送到大涌泉镇的任务，安洁莉娜出发来到了雷姆必拓。但在帮助她联络当地办事处时，接线员塔妮的工作似乎遇到了一些问题。\n大断连让现在才送到的解密器毫无用处，安洁莉娜因而决定自行前往南境拿回数据。从未离开过大涌泉镇的塔妮希望跟安洁莉娜一起去南境。\n生日当天，怀揣梦想打算出发的塔妮未能得到家人的理解，一气之下离家出走。安洁莉娜外出寻找，却撞上一群来者不善的黑衣人。怎么办？先上路再说！",
       "tags": [],
       "rewardOp": null,
       "episodes": []
@@ -8343,7 +8343,7 @@ export const STORYMAP_DATA: {
       "bgid": "storybg_bolivar_diagnosed",
       "main": false,
       "group": "act21mini",
-      "desc": "",
+      "desc": "一名失业后从哥伦比亚返回故乡的玻利瓦尔年轻人，在途经的一座种植园遭遇了“黑流”。\n猎犬病防控镇治疗中心里，一位失去记忆的年轻女性决定去寻找自己的妹妹。",
       "tags": [],
       "rewardOp": null,
       "episodes": []
