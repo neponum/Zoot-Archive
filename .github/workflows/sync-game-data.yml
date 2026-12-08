@@ -6,6 +6,10 @@ name: Sync game data
 #
 # Досье оперативников здесь не собираются: они скачиваются в браузер
 # пользователя при открытии оперативника и кэшируются в Cache Storage.
+#
+# Ставим зависимости через npm, как CI и Vercel: единственный источник истины —
+# package-lock.json. bun.lock раньше жил отдельно и отстал от package.json,
+# из-за чего `bun install --frozen-lockfile` падал ещё до синхронизации.
 on:
   schedule:
     # 2-е число каждого месяца, 04:17 UTC.
@@ -26,24 +30,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          bun-version: latest
+          node-version: 24
+          cache: npm
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: npm ci
 
       - name: Rebuild story and terminal data
         run: |
-          node scripts/build_story_data.mjs
-          node scripts/fill_storymap_descriptions.mjs
-          node scripts/build_terminal_data.mjs
+          npm run sync:story
+          npm run sync:storymap-desc
+          npm run sync:story-gallery
+          npm run sync:story-operations
+          npm run sync:terminal
 
       - name: Validate
         run: |
-          bun run validate:data
-          bun run lint
+          npm run validate:data
+          npm run lint
 
       - name: Commit and push
         run: |
