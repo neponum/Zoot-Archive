@@ -15,6 +15,19 @@ const BASES = [
 ];
 
 const REQUEST_TIMEOUT = 12000;
+/**
+ * Текстуры качаются с собственным таймаутом: раньше зависший `Image.onload`
+ * останавливал весь prefetch, а вместе с ним и экран загрузки сцены.
+ */
+const IMAGE_TIMEOUT = 10000;
+/** Сколько готовых префабов (JSON + изображения) держим в памяти. */
+const MAX_BUNDLES = 40;
+/** Одновременных текстур внутри одного префаба. */
+const IMAGE_CONCURRENCY = 4;
+/** Одновременных префабов при загрузке сцены. */
+const SCENE_CONCURRENCY = 3;
+/** Одновременных префабов в фоновом prefetch. */
+const PREFETCH_CONCURRENCY = 2;
 
 export interface FxCurve {
   state: number;
@@ -233,19 +246,40 @@ export function storyFxStem(name: string): string | null {
   return stem ? stem.toLowerCase() : null;
 }
 
-function withTimeout(url: string, init?: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
-  return fetch(url, { ...init, signal: controller.signal }).finally(() =>
-    clearTimeout(timer)
-  );
+/**
+ * В `images` иногда попадают не текстуры префаба (например, звуковые
+ * бандлы `Sound_Beta_2/...`): их не качаем.
+ */
+function isPrefabImage(file: string): boolean {
+  if (!file || file.includes('/') || file.includes('\\')) return false;
+  if (/^sound[_-]/i.test(file)) return false;
+  return /\.(webp|png|jpe?g)$/i.test(file);
 }
 
-async function fetchJson(url: string): Promise<FxIndex | null> {
+function withTimeout(
+  url: string,
+  init: RequestInit | undefined,
+  signal: AbortSignal | undefined,
+  timeout = REQUEST_TIMEOUT
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  return fetch(url, { ...init, signal: controller.signal }).finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  });
+}
+
+async function fetchJson(url: string, signal?: AbortSignal): Promise<FxIndex | null> {
   try {
     // Не `force-cache`: иначе 404, полученный до выкладки эффекта, залипает
-    // в кэше браузера и сцена до конца сессии остаётся на CSS-заглушке.
-    const response = await withTimeout(url, { cache: 'no-cache' });
+    // в кэше браузера и сцена до конца сессии остаётся без эффекта.
+    const response = await withTimeout(url, { cache: 'no-cache' }, signal);
     if (!response.ok) return null;
     return (await response.json()) as FxIndex;
   } catch {
@@ -253,86 +287,215 @@ async function fetchJson(url: string): Promise<FxIndex | null> {
   }
 }
 
-function loadImage(url: string): Promise<HTMLImageElement | null> {
+/** Декодирование blob-URL в картинку: у `<img>` нет отмены, поэтому таймаут. */
+function decodeImage(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const image = new Image();
-    // CORS: иначе canvas «отравлен» и с него нельзя прочитать пиксели
-    // (диагностика/скриншоты), да и кэш ведёт себя предсказуемее.
-    image.crossOrigin = 'anonymous';
     image.decoding = 'async';
-    image.onload = () => resolve(image);
-    image.onerror = () => resolve(null);
+    let settled = false;
+    const timer = setTimeout(() => finish(null), IMAGE_TIMEOUT);
+    const finish = (value: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      image.onload = null;
+      image.onerror = null;
+      if (!value) image.src = '';
+      resolve(value);
+    };
+    image.onload = () => finish(image);
+    image.onerror = () => finish(null);
     image.src = url;
   });
 }
 
+/**
+ * Загрузка текстуры через `fetch` + `AbortController`.
+ *
+ * `<img src>` не умеет ни таймаут, ни отмену: зависший запрос держал prefetch
+ * и экран загрузки. Здесь запрос прерывается по таймауту или сигналу сцены,
+ * а canvas получает blob-URL (он same-origin и не «отравляет» canvas).
+ */
+async function loadImage(
+  url: string,
+  signal?: AbortSignal
+): Promise<HTMLImageElement | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), IMAGE_TIMEOUT);
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      mode: 'cors',
+      credentials: 'omit',
+    });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    // Сетевой таймаут больше не нужен: дальше декодирование со своим таймаутом.
+    clearTimeout(timer);
+    if (!blob.size) return null;
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      return await decodeImage(objectUrl);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+/** Пакетная обработка с ограничением параллелизма. */
+async function mapLimit<T>(
+  items: readonly T[],
+  limit: number,
+  task: (item: T) => Promise<void>
+): Promise<void> {
+  if (!items.length) return;
+  let cursor = 0;
+  const workers = Array.from(
+    { length: Math.min(Math.max(1, limit), items.length) },
+    async () => {
+      for (;;) {
+        const index = cursor;
+        cursor += 1;
+        if (index >= items.length) return;
+        await task(items[index]);
+      }
+    }
+  );
+  await Promise.all(workers);
+}
+
+async function loadImages(
+  base: string,
+  stem: string,
+  files: string[],
+  signal?: AbortSignal
+): Promise<Map<string, HTMLImageElement>> {
+  const images = new Map<string, HTMLImageElement>();
+  await mapLimit(files, IMAGE_CONCURRENCY, async (file) => {
+    if (signal?.aborted) return;
+    const image = await loadImage(`${base}/${stem}/${encodeURIComponent(file)}`, signal);
+    if (image) images.set(file, image);
+  });
+  return images;
+}
+
 const cache = new Map<string, Promise<StoryFxBundle | null>>();
 
+function touchCached(stem: string): Promise<StoryFxBundle | null> | undefined {
+  const cached = cache.get(stem);
+  if (!cached) return undefined;
+  // LRU: недавно использованный префаб уезжает в конец очереди на вытеснение.
+  cache.delete(stem);
+  cache.set(stem, cached);
+  return cached;
+}
+
+function storeCached(stem: string, task: Promise<StoryFxBundle | null>): void {
+  cache.set(stem, task);
+  while (cache.size > MAX_BUNDLES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
+
 /**
- * Загрузка эффекта: сначала `index.json`, затем текстуры — строго по одной,
- * без параллельных пачек. При недоступности первого зеркала пробуем второе.
+ * Загрузка эффекта: сначала `index.json`, затем текстуры — пачками по
+ * `IMAGE_CONCURRENCY`. При недоступности первого зеркала пробуем второе.
+ *
+ * `signal` нужен фоновому prefetch: при смене сцены очередь отменяется,
+ * иначе десятки мёртвых запросов продолжают занимать сеть и память.
  */
-export function loadStoryFx(name: string): Promise<StoryFxBundle | null> {
+export function loadStoryFx(name: string, signal?: AbortSignal): Promise<StoryFxBundle | null> {
   const stem = storyFxStem(name);
   if (!stem) return Promise.resolve(null);
 
-  const cached = cache.get(stem);
+  const cached = touchCached(stem);
   if (cached) return cached;
 
   const task = (async (): Promise<StoryFxBundle | null> => {
     for (const base of BASES) {
-      const index = await fetchJson(`${base}/${stem}/index.json`);
+      if (signal?.aborted) return null;
+      const index = await fetchJson(`${base}/${stem}/index.json`, signal);
       if (!index || !Array.isArray(index.systems)) continue;
 
-      const images = new Map<string, HTMLImageElement>();
-      // по одной: при старте главы сеть не должна захлёбываться
-      for (const file of Object.keys(index.images || {})) {
-        const image = await loadImage(`${base}/${stem}/${file}`);
-        if (image) images.set(file, image);
-      }
+      const files = Object.keys(index.images || {}).filter(isPrefabImage);
+      const images = await loadImages(base, stem, files, signal);
+      if (signal?.aborted) return null;
       return { stem, base, index, images };
     }
     return null;
   })();
 
-  cache.set(stem, task);
-  // ошибку не кэшируем навсегда: следующий показ сцены попробует снова
+  storeCached(stem, task);
+  // Ошибку не кэшируем навсегда: следующий показ сцены попробует снова.
   void task.then((bundle) => {
-    if (!bundle) cache.delete(stem);
+    if (!bundle && cache.get(stem) === task) cache.delete(stem);
   });
   return task;
 }
 
 const prefetchQueue: string[] = [];
-let prefetching = false;
+const prefetchActive = new Set<string>();
+let prefetching = 0;
+let prefetchController: AbortController | null = null;
 
-async function drainPrefetch(): Promise<void> {
-  if (prefetching) return;
-  prefetching = true;
-  try {
-    while (prefetchQueue.length) {
-      const stem = prefetchQueue.shift();
-      if (!stem) continue;
-      try {
-        await loadStoryFx(stem);
-      } catch {
-        // Эффект необязателен: сцена просто останется без него.
-      }
-    }
-  } finally {
-    prefetching = false;
+function drainPrefetch(): void {
+  if (!prefetchController) prefetchController = new AbortController();
+  const signal = prefetchController.signal;
+  while (prefetchQueue.length && prefetching < PREFETCH_CONCURRENCY) {
+    const stem = prefetchQueue.shift();
+    if (!stem) break;
+    if (cache.has(stem)) continue;
+    prefetching += 1;
+    prefetchActive.add(stem);
+    void loadStoryFx(stem, signal)
+      .catch(() => null)
+      .finally(() => {
+        prefetching = Math.max(0, prefetching - 1);
+        prefetchActive.delete(stem);
+        if (prefetchQueue.length) drainPrefetch();
+      });
   }
 }
 
 /**
- * Заранее тянет эффекты сценария (`[bgeffect]`, `[effect]`).
- *
- * Без этого первый кадр сцены идёт без эффекта: `index.json` и текстуры
- * качаются уже после того, как картинка появилась, и вспышка «догоняет»
- * кадр через несколько секунд. Загрузка идёт по одному файлу в фоне.
+ * Отменяет фоновую очередь: при смене сцены старые эффекты уже не нужны.
+ * Готовые префабы остаются в LRU-кэше, прерываются только запросы.
  */
-/** Загружает эффекты и резолвится, когда они готовы (или не загрузились). */
+export function cancelStoryFxPrefetch(): void {
+  prefetchQueue.length = 0;
+  if (prefetchController) {
+    prefetchController.abort();
+    prefetchController = null;
+  }
+  for (const stem of prefetchActive) {
+    // Прерванный промис резолвится в null; убираем его, чтобы новая сцена
+    // не получила «пустой» ответ из кэша.
+    cache.delete(stem);
+  }
+  prefetchActive.clear();
+  prefetching = 0;
+}
+
+/**
+ * Загружает эффекты и резолвится, когда они готовы (или не загрузились).
+ *
+ * Стартует с отмены прежней очереди: сцена сменилась — старый prefetch
+ * бесполезен.
+ */
 export async function ensureStoryFx(names: string[]): Promise<void> {
+  cancelStoryFxPrefetch();
   const stems = Array.from(
     new Set(
       names
@@ -340,14 +503,26 @@ export async function ensureStoryFx(names: string[]): Promise<void> {
         .filter((stem): stem is string => Boolean(stem))
     )
   );
-  await Promise.all(stems.map((stem) => loadStoryFx(stem).catch(() => null)));
+  await mapLimit(stems, SCENE_CONCURRENCY, async (stem) => {
+    await loadStoryFx(stem).catch(() => null);
+  });
 }
 
+/**
+ * Заранее тянет эффекты сценария (`[bgeffect]`, `[effect]`).
+ *
+ * Без этого первый кадр сцены идёт без эффекта: `index.json` и текстуры
+ * качаются уже после того, как картинка появилась, и вспышка «догоняет»
+ * кадр через несколько секунд. Очередь идёт в фоне с ограничением
+ * параллелизма, каждый запрос — с таймаутом.
+ */
 export function prefetchStoryFx(names: string[]): void {
   for (const name of names) {
     const stem = storyFxStem(name);
-    if (!stem || cache.has(stem) || prefetchQueue.includes(stem)) continue;
+    if (!stem || cache.has(stem) || prefetchActive.has(stem) || prefetchQueue.includes(stem)) {
+      continue;
+    }
     prefetchQueue.push(stem);
   }
-  void drainPrefetch();
+  drainPrefetch();
 }

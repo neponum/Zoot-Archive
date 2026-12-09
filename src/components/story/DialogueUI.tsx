@@ -47,12 +47,24 @@ export const DialogueUI: React.FC<DialogueUIProps> = React.memo(({
   t,
   className
 }) => {
-  // Use subtitle delay if available, otherwise default to settings textSpeed
-  const baseDelay = currentSubtitle?.duration ? currentSubtitle.duration * 1000 : textSpeed;
-  const typewriterSpeed = isSkipping ? (baseDelay / (skipSpeed * 2)) : baseDelay;
-  const skip = isSkipping || shouldSkipTypewriter || (textSpeed === 0 && !currentSubtitle);
+  // Печать всегда идёт со скоростью из настроек. `duration` субтитра — это
+  // время показа (движок использует его для паузы/авто-скрытия), а не
+  // интервал на символ. Раньше duration=3 давал 3 секунды на букву.
+  const typewriterSpeed = isSkipping ? Math.max(1, textSpeed / (skipSpeed * 2)) : textSpeed;
+  const skip = isSkipping || shouldSkipTypewriter || textSpeed === 0;
 
   const fontScale = fontSize / 100;
+
+  // Выборы блокируются после первого клика: пока идёт exit-анимация,
+  // повторный клик иначе вызывал бы processLine ещё раз и съедал реплику ветки.
+  const [choiceLocked, setChoiceLocked] = React.useState(false);
+  React.useEffect(() => {
+    setChoiceLocked(false);
+  }, [currentDecision]);
+
+  // hidden — чисто визуальное скрытие: Typewriter остаётся смонтированным и
+  // не теряет прогресс, когда UI прячется по H/тапу.
+  const uiHidden = !showUI;
 
   return (
     <div className={className}>
@@ -63,13 +75,14 @@ export const DialogueUI: React.FC<DialogueUIProps> = React.memo(({
 
       {/* Subtitle Area */}
       <AnimatePresence mode="wait">
-        {showUI && currentSubtitle && (
+        {currentSubtitle && (
           <motion.div
             key={`subtitle-${currentIndex}`}
             initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
+            animate={{ opacity: uiHidden ? 0 : 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.5 }}
+            aria-hidden={uiHidden}
             className="absolute z-30 pointer-events-none flex"
             style={{
               left: currentSubtitle.x !== undefined ? `${(currentSubtitle.x / 1280) * 100}%` : '50%',
@@ -101,13 +114,16 @@ export const DialogueUI: React.FC<DialogueUIProps> = React.memo(({
       </AnimatePresence>
 
       {/* Dialogue Area - Stable version without AnimatePresence to prevent duplication */}
-      {showUI && !currentSubtitle && !activeAnimText && !currentDecision && currentText !== '' && (
+      {!currentSubtitle && !activeAnimText && !currentDecision && currentText !== '' && (
         <motion.div 
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          animate={{ opacity: uiHidden ? 0 : 1 }}
           transition={{ duration: 0.2 }}
-          className="absolute bottom-0 left-0 right-0 px-[4cqw] sm:px-[13.3cqh] pb-[6.5cqh] z-30 pointer-events-none flex justify-center"
+          aria-hidden={uiHidden}
+          className={cn(
+            "absolute bottom-0 left-0 right-0 px-[4cqw] sm:px-[13.3cqh] pb-[6.5cqh] z-30 flex justify-center",
+            uiHidden ? "pointer-events-none" : ""
+          )}
         >
           <div className="w-full max-w-[140cqh] flex items-start gap-[4cqw] sm:gap-[4.4cqh]">
             {/* Name Tag */}
@@ -126,13 +142,14 @@ export const DialogueUI: React.FC<DialogueUIProps> = React.memo(({
               )}
             </div>
             
-            {/* Text Area */}
-            <div className="flex-grow">
+            {/* Text Area: длинная реплика скроллится внутри, а не уходит за кадр */}
+            <div className="flex-grow min-w-0">
               <div 
-                className="text-white leading-[1.6] font-normal drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] tracking-wide"
+                className="text-white leading-[1.6] font-normal drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] tracking-wide overflow-y-auto site-scrollbar overscroll-contain touch-pan-y pointer-events-auto pr-1"
                 style={{ 
                   fontSize: `max(14px, ${2.77 * fontScale}cqh)`,
-                  fontFamily: fontFamily
+                  fontFamily: fontFamily,
+                  maxHeight: '38cqh'
                 }}
               >
                 <MemoizedTypewriter 
@@ -151,27 +168,36 @@ export const DialogueUI: React.FC<DialogueUIProps> = React.memo(({
 
       {/* Decision Overlay */}
       <AnimatePresence mode="wait">
-        {showUI && currentDecision && (
+        {currentDecision && (
           <motion.div 
             initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
+            animate={{ opacity: uiHidden ? 0 : 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/40 backdrop-blur-sm p-[4cqh] sm:p-[8cqh]"
+            aria-hidden={uiHidden}
+            className={cn(
+              "absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/40 backdrop-blur-sm p-[4cqh] sm:p-[8cqh]",
+              uiHidden ? "pointer-events-none" : ""
+            )}
           >
             <div className="w-full max-w-[80cqh] space-y-[2.2cqh]">
               {currentDecision.options?.map((option, idx) => (
                 <motion.button
                   key={idx}
+                  type="button"
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.1 }}
+                  disabled={choiceLocked}
+                  aria-disabled={choiceLocked}
                   onPointerDown={(e) => e.stopPropagation()}
                   onPointerUp={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (choiceLocked) return;
+                    setChoiceLocked(true);
                     onChoice(currentDecision.values?.[idx] || String(idx + 1));
                   }}
-                  className="w-full p-[2cqh] sm:p-[3.3cqh] bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-white font-medium transition-all text-center backdrop-blur-md pointer-events-auto"
+                  className="w-full p-[2cqh] sm:p-[3.3cqh] bg-white/10 hover:bg-white/20 active:bg-white/25 border border-white/20 rounded-lg text-white font-medium transition-all text-center backdrop-blur-md pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:pointer-events-none disabled:opacity-60"
                   style={{ 
                     fontFamily: fontFamily,
                     fontSize: `max(14px, ${2.5 * fontScale}cqh)`

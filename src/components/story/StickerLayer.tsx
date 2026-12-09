@@ -62,13 +62,27 @@ export const StickerLayer: React.FC<StickerLayerProps> = ({
     () => typingStickers.map(getStickerKey).join('||'),
     [typingStickers, getStickerKey]
   );
-  const lastTypingSignatureRef = React.useRef(typingStickersSignature);
+  const lastTypingRef = React.useRef({ signature: typingStickersSignature, stickers: typingStickers });
 
   React.useEffect(() => {
-    if (lastTypingSignatureRef.current === typingStickersSignature) return;
-    lastTypingSignatureRef.current = typingStickersSignature;
-    if (typingStickers.length > 0 && areAllTyped()) onTypewriterFinished?.();
-  }, [typingStickersSignature, typingStickers.length, areAllTyped, onTypewriterFinished]);
+    const prev = lastTypingRef.current;
+    if (prev.signature === typingStickersSignature) return;
+    lastTypingRef.current = { signature: typingStickersSignature, stickers: typingStickers };
+
+    // Остались стикеры с текстом — снимаем блокировку, когда все до печатались.
+    if (typingStickers.length > 0) {
+      if (areAllTyped()) onTypewriterFinished?.();
+      return;
+    }
+    // Набор опустел. Если удалённый стикер уже был допечатан, `onFinished`
+    // от Typewriter давно сработал (и `onTypewriterFinished` уже звали) — не
+    // дублируем. Если же его погасили посреди печати, `onFinished` не придёт
+    // никогда, а строка всё ещё ждёт клика: отпускаем её.
+    const wasPending = prev.stickers.some(
+      s => typedStickerTextsRef.current.get(getStickerKey(s)) !== getStickerText(s)
+    );
+    if (prev.stickers.length > 0 && wasPending) onTypewriterFinished?.();
+  }, [typingStickersSignature, typingStickers, areAllTyped, onTypewriterFinished, getStickerKey, getStickerText]);
 
   return (
     <div className="absolute inset-0 z-40 pointer-events-none">
@@ -76,6 +90,16 @@ export const StickerLayer: React.FC<StickerLayerProps> = ({
         {stickers.filter(s => !s.isExiting).map((sticker) => {
           const baseDelay = sticker.delay ? sticker.delay * 1000 : 30;
           const typewriterSpeed = isSkipping ? (baseDelay / (skipSpeed * 2)) : baseDelay;
+
+          // `alignment="center"` раньше работал только через `textAlign`, а у
+          // shrink-wrap блока (`width: auto`) это ничего не центрирует.
+          // Как в DialogueUI: без явного `width` блок занимает всю доступную
+          // ширину, поэтому center/right реально выравнивают текст, а `x`
+          // остаётся левым краем (в корпусе есть `x=0, alignment="center"`).
+          // Центрируем саму коробку по x только когда `x` не задан.
+          const centerX = sticker.x === undefined;
+          const centerY = sticker.y === undefined;
+          const centering = `translate(${centerX ? '-50%' : '0'}, ${centerY ? '-50%' : '0'})`;
           
           return (
             <motion.div
@@ -88,15 +112,18 @@ export const StickerLayer: React.FC<StickerLayerProps> = ({
               style={{
                 left: sticker.x !== undefined ? `${(sticker.x / 1280) * 100}%` : '50%',
                 top: sticker.y !== undefined ? `${(sticker.y / 720) * 100}%` : '50%',
-                transform: sticker.x !== undefined && sticker.y !== undefined ? 'none' : 'translate(-50%, -50%)',
-                width: sticker.width !== undefined ? `${(sticker.width / 1280) * 100}%` : 'auto',
-                textAlign: (sticker.alignment as any) || 'left',
+                width: sticker.width !== undefined ? `${(sticker.width / 1280) * 100}%` : '100%',
               }}
             >
+              {/* Центрирование живёт на отдельном узле: motion анимирует `y`
+                  трансформом родителя и иначе сносит translate(-50%,-50%). */}
               <div 
                 className="text-white font-medium drop-shadow-[0_2px_8px_rgba(0,0,0,1)] tracking-[0.04em] whitespace-pre-wrap"
                 style={{
-                  fontSize: sticker.size ? `${(sticker.size / 1080) * 100}cqh` : '2.3cqh',
+                  transform: centering,
+                  textAlign: (sticker.alignment as any) || 'left',
+                  // Размер стикера задан в единицах 720p-сцены, как у субтитров.
+                  fontSize: sticker.size ? `${(sticker.size / 720) * 100}cqh` : '2.3cqh',
                   fontFamily: fontFamily,
                   lineHeight: '1.3',
                 }}

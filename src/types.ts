@@ -147,6 +147,16 @@ export interface StoryLine {
   effect?: string;
   /** Время перелёта эффекта `[effect]` от (x,y) к (xTo,yTo), сек. */
   moveTime?: number;
+  /** Кривая фейда эффекта/фона (`fadetype`). */
+  fadeType?: string;
+  /** Поворот эффекта `[effect]` по осям, градусы (`rox`/`roy`/`roz`). */
+  rox?: number;
+  roy?: number;
+  roz?: number;
+  /** Отражение `[bgeffect]`: 1/2 или boolean. */
+  flip?: number | boolean;
+  /** Ключ эффекта: `[finisheffect(key=…)]` матчится по нему. */
+  key?: string;
   tiled?: boolean;
   keep?: boolean;
   screenadapt?: boolean;

@@ -317,6 +317,27 @@ export class StoryParser {
     return undefined;
   }
 
+  /** Булев параметр тега: `true/false`, `1/0`, `yes/no`. */
+  private parseBooleanParam(value: string | undefined, fallback = false): boolean {
+    if (value === undefined || value === null || value === '') return fallback;
+    const v = String(value).trim().toLowerCase();
+    return !(v === 'false' || v === '0' || v === 'no' || v === 'off');
+  }
+
+  /**
+   * `screenadapt` — режим вписывания картинки в кадр. В корпусе встречаются
+   * `coverall` (заполнить кадр, дефолт) и `showall` (показать целиком).
+   * Наружу отдаём только boolean: `true` = показать целиком (object-contain),
+   * `false` = заполнить кадр (object-cover).
+   */
+  private parseScreenAdapt(value: string | undefined): boolean {
+    if (value === undefined || value === null || value === '') return false;
+    const v = String(value).trim().toLowerCase();
+    if (v === 'showall' || v === 'contain' || v === 'show') return true;
+    if (v === 'coverall' || v === 'cvoerall' || v === 'cover') return false;
+    return this.parseBooleanParam(value);
+  }
+
   private createStoryLineFromTag(tag: { name: string; params: Record<string, string>; original: string }, lineText: string): StoryLine | null {
     const { name: tagName, params, original } = tag;
     const lowerTagName = tagName.toLowerCase();
@@ -428,7 +449,7 @@ export class StoryParser {
           y: params.y ? parseFloat(params.y) : undefined,
           xScale: params.xscale ? parseFloat(params.xscale) : undefined,
           yScale: params.yscale ? parseFloat(params.yscale) : undefined,
-          screenadapt: params.screenadapt !== undefined && params.screenadapt !== 'false',
+          screenadapt: this.parseScreenAdapt(params.screenadapt),
           originalTag: original
         };
 
@@ -451,6 +472,7 @@ export class StoryParser {
           duration: this.parseTimeParam(params.duration, params.fadetime),
           ease: params.ease,
           block: params.block === 'true',
+          screenadapt: this.parseScreenAdapt(params.screenadapt),
           originalTag: original
         };
 
@@ -463,7 +485,7 @@ export class StoryParser {
           y: params.y ? parseFloat(params.y) : undefined,
           xScale: params.xscale ? parseFloat(params.xscale) : undefined,
           yScale: params.yscale ? parseFloat(params.yscale) : undefined,
-          screenadapt: params.screenadapt !== undefined && params.screenadapt !== 'false',
+          screenadapt: this.parseScreenAdapt(params.screenadapt),
           block: params.block === 'true',
           ease: params.ease,
           originalTag: original
@@ -488,6 +510,7 @@ export class StoryParser {
           duration: this.parseTimeParam(params.duration, params.fadetime),
           ease: params.ease,
           tiled: params.tiled === 'true',
+          screenadapt: this.parseScreenAdapt(params.screenadapt),
           block: params.block === 'true',
           originalTag: original
         };
@@ -520,12 +543,9 @@ export class StoryParser {
         };
 
       case 'camerashake': {
-        const rawDur = params.duration ?? params.time ?? params.fadetime;
-        let parsedDur: number | undefined = undefined;
-        if (rawDur !== undefined && rawDur !== null && rawDur !== '') {
-          const n = parseFloat(rawDur);
-          if (!isNaN(n)) parsedDur = n;
-        }
+        // В корпусе duration — секунды (0.3/0.5/1), но есть и 500/800 мс:
+        // parseTimeParam переводит такие значения в секунды.
+        const parsedDur = this.parseTimeParam(params.duration, params.time, params.fadetime);
         const parsedX = params.xstrength !== undefined ? parseFloat(params.xstrength) : undefined;
         const parsedY = params.ystrength !== undefined ? parseFloat(params.ystrength) : undefined;
         const parsedVibrato = params.vibrato !== undefined ? parseFloat(params.vibrato) : undefined;
@@ -695,7 +715,7 @@ export class StoryParser {
           y: params.y ? parseFloat(params.y) : undefined,
           alignment: params.alignment,
           size: params.size ? parseFloat(params.size) : undefined,
-          duration: params.delay ? parseFloat(params.delay) : (params.duration ? parseFloat(params.duration) : undefined),
+          duration: this.parseTimeParam(params.delay, params.duration),
           width: params.width ? parseFloat(params.width) : undefined,
           originalTag: original
         };
@@ -717,8 +737,8 @@ export class StoryParser {
           alignment: params.alignment,
           size: params.size ? parseFloat(params.size) : undefined,
           width: params.width ? parseFloat(params.width) : undefined,
-          delay: params.delay ? parseFloat(params.delay) : undefined,
-          duration: params.duration ? parseFloat(params.duration) : undefined,
+          delay: this.parseTimeParam(params.delay),
+          duration: this.parseTimeParam(params.duration, params.time),
           block: params.block === 'true',
           multi: params.multi === 'true',
           originalTag: original
@@ -767,7 +787,9 @@ export class StoryParser {
           xTo: params.xto !== undefined ? parseFloat(params.xto) : undefined,
           yTo: params.yto !== undefined ? parseFloat(params.yto) : undefined,
           moveTime: params.movetime !== undefined ? parseFloat(params.movetime) : undefined,
-          duration: params.duration ? parseFloat(params.duration) : (params.fadetime ? parseFloat(params.fadetime) : undefined),
+          duration: this.parseTimeParam(params.fadetime, params.duration, params.time),
+          fadeType: params.fadetype,
+          key: params.key,
           block: params.block === 'true',
           originalTag: original
         };
@@ -783,7 +805,15 @@ export class StoryParser {
           xTo: params.xto !== undefined ? parseFloat(params.xto) : undefined,
           yTo: params.yto !== undefined ? parseFloat(params.yto) : undefined,
           moveTime: params.movetime !== undefined ? parseFloat(params.movetime) : undefined,
-          duration: this.parseTimeParam(params.duration, params.fadetime, params.time),
+          duration: this.parseTimeParam(params.fadetime, params.duration, params.time),
+          fadeType: params.fadetype,
+          key: params.key,
+          rox: params.rox !== undefined ? parseFloat(params.rox) : undefined,
+          roy: params.roy !== undefined ? parseFloat(params.roy) : undefined,
+          roz: params.roz !== undefined ? parseFloat(params.roz) : undefined,
+          flip: params.flip !== undefined
+            ? (/^(true|false)$/i.test(params.flip) ? params.flip.toLowerCase() === 'true' : parseFloat(params.flip))
+            : undefined,
           block: params.block === 'true',
           originalTag: original
         };
@@ -943,14 +973,19 @@ export class StoryParser {
 
       case 'bgeffect':
         // `[bgeffect(name="$eb_snow", layer=1)]` включает фоновый эффект,
-        // пустой `[bgeffect]` его снимает.
+        // пустой `[bgeffect]` снимает только свой `layer`.
         return {
           type: 'bgeffect',
           assetName: params.name || params.effect || undefined,
           layer: params.layer ? parseInt(params.layer, 10) : 1,
           x: params.x !== undefined ? parseFloat(params.x) : undefined,
           y: params.y !== undefined ? parseFloat(params.y) : undefined,
+          flip: params.flip !== undefined
+            ? (/^(true|false)$/i.test(params.flip) ? params.flip.toLowerCase() === 'true' : parseFloat(params.flip))
+            : undefined,
+          delay: this.parseTimeParam(params.delay),
           duration: this.parseTimeParam(params.fadetime, params.duration, params.time),
+          fadeType: params.fadetype,
           originalTag: original
         };
 
@@ -1060,10 +1095,12 @@ export class StoryParser {
         };
 
       case 'finisheffect':
-        // `[finisheffect(key="...")]` гасит конкретный эффект `[effect]`.
+        // `[finisheffect(key="...")]` гасит конкретный эффект `[effect]`:
+        // матчим по `key`, если он есть, иначе — по имени префаба.
         return {
           type: 'stopeffect',
           effect: params.key || params.name || params.effect,
+          key: params.key,
           layer: params.layer ? parseInt(params.layer, 10) : undefined,
           duration: this.parseTimeParam(params.duration, params.fadetime, params.time),
           block: params.block === 'true',

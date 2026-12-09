@@ -106,6 +106,30 @@ export const StoryLoadingScreen: React.FC<StoryLoadingScreenProps> = ({
 
   const isPreloading = started && (loading || startRequested);
 
+  // Прогресс не должен «ехать назад»: при переходе beg→end лоадер стартует с
+  // прошлых 100 %, а на новой сцене loaded=0. В этом случае полосу сбрасываем
+  // мгновенно, без обратной анимации.
+  const [displayProgress, setDisplayProgress] = React.useState(0);
+  const [progressSnap, setProgressSnap] = React.useState(false);
+  const prevProgressRef = React.useRef(0);
+  React.useEffect(() => {
+    if (!isPreloading) {
+      prevProgressRef.current = 0;
+      setDisplayProgress(0);
+      return;
+    }
+    if (progress < prevProgressRef.current) {
+      prevProgressRef.current = progress;
+      setProgressSnap(true);
+      setDisplayProgress(progress);
+      const timer = window.setTimeout(() => setProgressSnap(false), 60);
+      return () => window.clearTimeout(timer);
+    }
+    prevProgressRef.current = progress;
+    setProgressSnap(false);
+    setDisplayProgress(progress);
+  }, [isPreloading, progress]);
+
   /** Только имя файла из полного URL — подпись под прогрессом. */
   const currentFileName = React.useMemo(() => {
     const raw = preloadProgress.currentFile || '';
@@ -130,29 +154,40 @@ export const StoryLoadingScreen: React.FC<StoryLoadingScreenProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.2 }}
-          className="relative z-10 w-full max-w-[420px] border border-white/12 bg-white/[0.03] px-5 py-5"
+          className="relative z-10 flex w-full max-w-[420px] flex-col items-stretch gap-3"
         >
-          <div className="flex items-baseline justify-between gap-3">
-            <span className="text-[10px] font-bold uppercase tracking-[0.24em] text-white/55">
-              {t.loading_story || (isRu ? 'Загрузка истории' : 'Loading story')}
-            </span>
-            <span className="font-mono text-[11px] tabular-nums text-white/70">{progress}%</span>
+          <div className="border border-white/12 bg-white/[0.03] px-5 py-5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[10px] font-bold uppercase tracking-[0.24em] text-white/55">
+                {t.loading_story || (isRu ? 'Загрузка истории' : 'Loading story')}
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-white/70">{displayProgress}%</span>
+            </div>
+            <div className="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full w-full origin-left bg-[#e6e6e6] ${progressSnap ? '' : 'transition-transform duration-300'}`}
+                style={{ transform: `scaleX(${displayProgress / 100})` }}
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-3 font-mono text-[10px] text-white/35">
+              <span className="shrink-0 tabular-nums">
+                {preloadProgress.loaded} / {preloadProgress.total || '—'}
+              </span>
+              <span className="truncate text-right" title={preloadProgress.currentFile || ''}>
+                {currentFileName || '…'}
+              </span>
+            </div>
           </div>
-          <div className="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-white/10">
-            <motion.div
-              className="h-full bg-[#e6e6e6]"
-              animate={{ width: `${progress}%` }}
-              transition={{ duration: 0.3 }}
-            />
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-3 font-mono text-[10px] text-white/35">
-            <span className="shrink-0 tabular-nums">
-              {preloadProgress.loaded} / {preloadProgress.total || '—'}
-            </span>
-            <span className="truncate text-right" title={preloadProgress.currentFile || ''}>
-              {currentFileName || '…'}
-            </span>
-          </div>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="mx-auto flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-medium text-white/40 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/50"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              {t.back_to_menu || (isRu ? 'Отмена' : 'Cancel')}
+            </button>
+          )}
         </motion.div>
       </div>
     );
@@ -174,6 +209,7 @@ export const StoryLoadingScreen: React.FC<StoryLoadingScreenProps> = ({
       fontFamily: 'sans-serif',
       nickname: '',
       shakeIntensity: 1,
+      skipSpeed: 4,
     });
     audioManager.setVolumes(1, 1, 1);
   };

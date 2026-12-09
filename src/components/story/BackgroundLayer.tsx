@@ -74,17 +74,44 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = React.memo(({
   // остаётся непрозрачным до конца — иначе суммарная яркость проваливается.
   const bgFadeDuration = Math.max(0, Math.min(20, bgTween?.duration ?? 0.5));
 
+  // `screenadapt="showall"` (2218 команд) — фон/CG должен влезать в кадр
+  // целиком (`object-contain`), иначе край CG теряется под `cover`.
+  // Флаг приходит только из `[Background]/[Image]` (парсер кладёт boolean),
+  // а `[BackgroundTween]/[ImageTween]/[largebgtween]` его не несут, поэтому
+  // запоминаем последний режим по URL: твин не должен возвращать cover.
+  const bgAdaptRef = React.useRef<{ url: string | null; adapt: boolean }>({ url: null, adapt: false });
+  const bgAdapt = React.useMemo(() => {
+    if (bgTween?.screenadapt !== undefined) {
+      bgAdaptRef.current = { url: bgUrl, adapt: bgTween.screenadapt === true };
+    } else if (bgAdaptRef.current.url !== bgUrl) {
+      bgAdaptRef.current = { url: bgUrl, adapt: false };
+    }
+    return bgAdaptRef.current.adapt;
+  }, [bgUrl, bgTween]);
+
+  const imageAdaptRef = React.useRef<{ url: string | null; adapt: boolean }>({ url: null, adapt: false });
+  const imageAdapt = React.useMemo(() => {
+    if (imageTween?.screenadapt !== undefined) {
+      imageAdaptRef.current = { url: imageUrl, adapt: imageTween.screenadapt === true };
+    } else if (imageAdaptRef.current.url !== imageUrl) {
+      imageAdaptRef.current = { url: imageUrl, adapt: false };
+    }
+    return imageAdaptRef.current.adapt;
+  }, [imageUrl, imageTween]);
+
   const isImageTween = imageTween?.type === 'imagetween' || (imageTween?.xScaleTo !== undefined || imageTween?.xTo !== undefined || imageTween?.xScaleFrom !== undefined || imageTween?.yTo !== undefined || imageTween?.yFrom !== undefined);
 
-  // In Arknights, 0.4 is the base 1.0 (100% screen cover) scale for high-res 2.5x CG textures.
-  // We normalize scale <= 0.65 by multiplying by 2.5 so that 0.4 becomes 1.0 full screen.
+  // 0.4 — это Unity-масштаб «полный экран» для 2.5x CG-текстур.
+  // Раньше здесь был порог 0.65 с множителем 2.5: 0.64 → 1.6, а 0.66 → 1.0,
+  // то есть на границе порога масштаб рвался, хотя твин шёл плавно.
+  // Теперь нормализация непрерывная и монотонная: ниже базы 0.4 — линейно
+  // (0.4 → 1.0, 0.3 → 0.75), от базы до 1 — полный кадр (1.0), ≥ 1 — как есть.
+  // Известный кейс `act5d0_st03` (0.4 на высоких CG) остаётся 1.0, как и было.
+  const SCALE_BASE = 0.4;
   const normalizeScale = (scale: number | undefined): number => {
-    if (scale === undefined) return 1;
-    let s = scale;
-    if (s > 0 && s <= 0.65) {
-      s = s * 2.5; // 0.4 -> 1.0, 0.5 -> 1.25, etc.
-    }
-    return s;
+    if (scale === undefined || !Number.isFinite(scale) || scale <= 0) return 1;
+    if (scale >= 1) return scale;
+    return scale < SCALE_BASE ? scale / SCALE_BASE : 1;
   };
 
   const rawScaleX = imageTween ? (imageTween.xScaleTo !== undefined ? imageTween.xScaleTo : (imageTween.xScale ?? 1)) : 1;
@@ -142,7 +169,10 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = React.memo(({
                     key={bgUrl}
                     src={bgUrl} 
                     alt="Background" 
-                    className="w-full h-full object-cover pointer-events-none select-none"
+                    className={cn(
+                      "w-full h-full pointer-events-none select-none",
+                      bgAdapt ? "object-contain" : "object-cover"
+                    )}
                     referrerPolicy="no-referrer"
                     draggable="false"
                     loading="eager"
@@ -191,7 +221,10 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = React.memo(({
                 key={imageUrl}
                 src={imageUrl} 
                 alt="Image" 
-                className="w-full h-full object-cover pointer-events-none select-none"
+                className={cn(
+                  "w-full h-full pointer-events-none select-none",
+                  imageAdapt ? "object-contain" : "object-cover"
+                )}
                 referrerPolicy="no-referrer"
                 draggable="false"
                 loading="eager"

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  FxAnimation,
   FxCurve,
   FxGradient,
   FxMaterial,
@@ -23,6 +24,9 @@ const DESIGN_W = 1280;
 const DESIGN_H = 720;
 const UNIT = 100;
 const MAX_PARTICLES = 1400;
+/** Лимиты глобальных кэшей: без вытеснения 287 эффектов копили сотни МБ. */
+const MAX_TINTED = 60;
+const MAX_MESH_SPRITES = 24;
 
 type Vec3 = [number, number, number];
 
@@ -49,8 +53,12 @@ interface RuntimeSystem {
   particles: Particle[];
   max: number;
   tintAlpha: number;
-  /** Сколько раз уже сработал каждый burst. */
+  /** RGB тинта материала (`renderer.tint`), умножается на цвет частицы. */
+  tint: [number, number, number];
+  /** Сколько раз уже сработал каждый burst в текущем цикле `duration`. */
   burstFired: number[];
+  /** Номер текущего цикла `duration`: на новом цикле счётчики сбрасываются. */
+  cycle: number;
   /** Размах меша у mesh-частиц (`startSize` масштабирует его вершины). */
   meshX: number;
   meshY: number;
@@ -99,6 +107,16 @@ function crc32(text: string): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+/**
+ * Хэш имени свойства `_Amount` в `Animator`-клипе.
+ *
+ * Unity хранит в биндинге CRC имени, но со сдвинутым старшим байтом
+ * (`crc32("_Amount") ^ 0xF0000000`). Раньше кривые матчились только по пути
+ * узла, и из библиотеки клипов бралась чужая кривая (`_Opacity` соседнего
+ * эффекта) — dissolve-маска отключалась.
+ */
+const AMOUNT_ATTRIBUTE = (crc32('_Amount') ^ 0xf0000000) >>> 0;
+
 function sampleKeys(keys: Array<[number, number]>, time: number, fallback: number): number {
   if (!keys.length) return fallback;
   if (time <= keys[0][0]) return keys[0][1];
@@ -130,6 +148,8 @@ interface RuntimeQuad {
   blend: 'add' | 'alpha';
   /** Кривая `_Amount` из клипа: растворение, которое в игре анимируется. */
   amountKeys: Array<[number, number]> | null;
+  /** `_Amount`, на котором запечена маска: относительно него считаем альфу. */
+  amountBase: number;
   /** Длительность клипа: после неё значение держится последним ключом. */
   stop: number;
   /** Скролл текстуры материала (`_MainUSpeed`/`_MainVSpeed`), UV/сек. */
@@ -150,7 +170,13 @@ interface Particle {
   sizeY: number;
   /** Поворот в радианах (Unity: против часовой стрелки в Y-вверх). */
   rotation: number;
+  /** Угловая скорость, рад/с: `rotationOverLife` интегрируется по времени. */
+  omega: number;
   alpha: number;
+  /** Базовый RGB частицы: `startColor × tint` (умножается на `colorOverLife`). */
+  r: number;
+  g: number;
+  b: number;
   /** Строка атласа, если у системы несколько кадров по вертикали. */
   uvRow: number;
   /** История позиций для trail-полосы. */
@@ -230,15 +256,48 @@ function buildLocalScales(prefabs: FxNode[]): Map<string, Vec3> {
   return map;
 }
 
-/** Видимость узла с учётом выключенных родителей (`m_IsActive`). */
-function buildActivity(prefabs: FxNode[]): Map<string, boolean> {
+/**
+ * Видимость узла с учётом выключенных родителей (`m_IsActive`).
+ *
+ * Unity-контроллер эффекта включает часть выключенных узлов сам: у
+ * `avg_073_smoke_01` и `avg_079_dynameicmask` `m_IsActive = false` стоит на
+ * корне, и прежняя проверка отбрасывала весь префаб. Поэтому корень считается
+ * активным. У `avg_slbell_glow_01` две взаимоисключающие группы `loop`/`once`:
+ * выбираем ту, что соответствует флагу лупа, а не отбрасываем обе.
+ */
+function buildActivity(prefabs: FxNode[], loop: boolean): Map<string, boolean> {
   const map = new Map<string, boolean>();
-  const walk = (node: FxNode, parentActive: boolean) => {
-    const active = parentActive && node.active !== false;
+  const variant = loop ? 'loop' : 'once';
+  const walk = (
+    node: FxNode,
+    parentActive: boolean,
+    suppressed: boolean,
+    siblings: Set<string>,
+    isRoot: boolean
+  ) => {
+    const name = (node.name ?? '').toLowerCase();
+    const isVariant =
+      (name === 'loop' || name === 'once') && siblings.has('loop') && siblings.has('once');
+    let active: boolean;
+    if (isRoot) {
+      active = true;
+    } else if (isVariant) {
+      active = !suppressed && parentActive && name === variant;
+    } else {
+      active = parentActive && node.active !== false;
+    }
     map.set(node.path, active);
-    for (const kid of node.kids ?? []) walk(kid, active);
+    const childNames = new Set(
+      (node.kids ?? []).map((kid) => (kid.name ?? '').toLowerCase())
+    );
+    const nextSuppressed = suppressed || (isVariant && !active);
+    for (const kid of node.kids ?? []) walk(kid, active, nextSuppressed, childNames, false);
   };
-  for (const node of prefabs) walk(node, true);
+  const rootNames = new Set(prefabs.map((node) => (node.name ?? '').toLowerCase()));
+  for (const node of prefabs) {
+    // Корень префаба активен всегда: включение делает контроллер эффекта.
+    walk(node, true, false, rootNames, true);
+  }
   return map;
 }
 
@@ -337,7 +396,13 @@ function textureHint(bundle: StoryFxBundle, texture: string): string {
   return `${bundle.index.stem} ${texture}`.toLowerCase();
 }
 
-/** Направление в плоскости экрана: поворот мировой оси +Z эмиттера. */
+/**
+ * Базовое направление в плоскости экрана и угол разброса.
+ *
+ * Раньше `random(-spread, spread)` разыгрывался здесь, один раз на систему, и
+ * 926 систем с конусом летели одним лучом. Теперь угол разыгрывается на
+ * каждую частицу в `spawnParticle`, а функция возвращает только ось.
+ */
 function resolveDirection(
   transform: Transform,
   shapeAngle: number,
@@ -349,22 +414,28 @@ function resolveDirection(
   const spread = clamp((shapeAngle * Math.PI) / 180, 0, Math.PI);
 
   if (length > 0.15) {
-    const direction: [number, number] = [axis[0] / length, axis[1] / length];
-    return { direction: rotated(direction, random(-spread, spread)), spread };
+    return { direction: [axis[0] / length, axis[1] / length], spread };
   }
 
-  const falls =
-    /snow|xue|rain|storm|blizzard|avalanche|ash|dust|sand|fengsha|spark/.test(hint);
-  const rises = /smoke|yanwu|steam|glow|light|flame|smog|fire_|firec|firework/.test(hint);
+  // Сначала семантика: огонь, пар, дым и блики поднимаются, снег/дождь/пыль
+  // падают. `speed > 2` — только грубый fallback для систем без подсказки:
+  // раньше он стоял раньше `rises`, и пламя с паром падали вниз.
+  const rises = /smoke|yanwu|steam|glow|light|flame|smog|fire_|firec|firework|dust_glow/.test(
+    hint
+  );
+  const falls = /snow|xue|rain|storm|blizzard|avalanche|ash|dust|sand|fengsha|spark/.test(hint);
 
-  if (falls || speed > 2) {
-    return { direction: rotated([0, -1], random(-spread, spread)), spread };
-  }
   if (rises) {
-    return { direction: rotated([0, 1], random(-spread, spread)), spread };
+    return { direction: [0, 1], spread };
   }
-  const angle = random(0, Math.PI * 2);
-  return { direction: [Math.cos(angle), Math.sin(angle)], spread };
+  if (falls) {
+    return { direction: [0, -1], spread };
+  }
+  if (speed > 2) {
+    return { direction: [0, -1], spread };
+  }
+  // Светлячки и искры без подсказки — во все стороны (угол на частицу).
+  return { direction: [1, 0], spread: Math.PI };
 }
 
 function rotated(direction: [number, number], angle: number): [number, number] {
@@ -435,6 +506,39 @@ function shapeOffset(system: FxSystem, transform: Transform): Vec3 {
 
 const tintedCache = new Map<string, HTMLCanvasElement>();
 
+/** Стабильный числовой id текстуры для ключей кэшей (у canvas нет `src`). */
+let textureSequence = 0;
+const textureIds = new WeakMap<object, number>();
+
+function textureId(source: HTMLImageElement | HTMLCanvasElement): number {
+  const known = textureIds.get(source);
+  if (known) return known;
+  textureSequence += 1;
+  textureIds.set(source, textureSequence);
+  return textureSequence;
+}
+
+/** LRU-чтение: использованная запись переезжает в конец. */
+function touchTinted(key: string): HTMLCanvasElement | undefined {
+  const cached = tintedCache.get(key);
+  if (!cached) return undefined;
+  tintedCache.delete(key);
+  tintedCache.set(key, cached);
+  return cached;
+}
+
+/** LRU-запись: вытесняем старейшую, но canvas не обнуляем — он может быть
+ * ещё нужен текущему эффекту, и ссылка на него живёт в `RuntimeQuad`. */
+function storeTinted(key: string, canvas: HTMLCanvasElement): HTMLCanvasElement {
+  tintedCache.set(key, canvas);
+  while (tintedCache.size > MAX_TINTED) {
+    const oldest = tintedCache.keys().next().value;
+    if (oldest === undefined) break;
+    tintedCache.delete(oldest);
+  }
+  return canvas;
+}
+
 /** Маска растворения материала (`_DissolveTex` + `_Amount`/`_BorderWidth`). */
 interface DissolveMask {
   image: HTMLImageElement;
@@ -462,10 +566,10 @@ function prepareTexture(
   ];
   const plain = near.every((value) => value > 245);
   if (plain && !dissolve) return image;
-  const key = `${image.src}|${near.join(',')}|${
-    dissolve ? `${dissolve.image.src}|${dissolve.amount}|${dissolve.border}` : ''
+  const key = `${textureId(image)}|${near.join(',')}|${
+    dissolve ? `${textureId(dissolve.image)}|${dissolve.amount}|${dissolve.border}` : ''
   }`;
-  const cached = tintedCache.get(key);
+  const cached = touchTinted(key);
   if (cached) return cached;
 
   const canvas = document.createElement('canvas');
@@ -505,8 +609,45 @@ function prepareTexture(
     }
   }
 
-  tintedCache.set(key, canvas);
-  return canvas;
+  return storeTinted(key, canvas);
+}
+
+/**
+ * RGB-вариант готовой текстуры частицы (`colorOverLife × tint`).
+ *
+ * Цвет квантуем по 10 ступеням на канал: градиент пламени даёт десяток
+ * вариантов, а каждый уникальный цвет — лишний canvas на 256–1024 px.
+ */
+function tintTexture(
+  texture: HTMLImageElement | HTMLCanvasElement,
+  rgb: [number, number, number]
+): HTMLImageElement | HTMLCanvasElement {
+  const quantized = rgb.map(
+    (value) => Math.round(clamp(value, 0, 1) * 9) / 9
+  ) as [number, number, number];
+  const near = quantized.map((value) => Math.round(value * 255)) as [
+    number,
+    number,
+    number,
+  ];
+  if (near.every((value) => value > 245)) return texture;
+  const key = `p|${textureId(texture)}|${near.join(',')}`;
+  const cached = touchTinted(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = texture.width;
+  canvas.height = texture.height;
+  const context = canvas.getContext('2d');
+  if (!context) return texture;
+  context.drawImage(texture, 0, 0);
+  context.globalCompositeOperation = 'multiply';
+  context.fillStyle = `rgb(${near[0]}, ${near[1]}, ${near[2]})`;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.globalCompositeOperation = 'destination-in';
+  context.drawImage(texture, 0, 0);
+  context.globalCompositeOperation = 'source-over';
+  return storeTinted(key, canvas);
 }
 
 /** Материал системы с растворением, если оно включено (`_Amount > 0`). */
@@ -558,12 +699,21 @@ function dissolveMaskForMaterial(
  * растворил его целиком), и чтобы не накрыть кадр сплошной заливкой:
  * у `avg_073_blink_01` есть чёрный квад на весь экран.
  */
+const textureStatsCache = new WeakMap<
+  HTMLImageElement | HTMLCanvasElement,
+  { alpha: number; luminance: number; edge: number }
+>();
+
 function textureStats(texture: HTMLImageElement | HTMLCanvasElement): {
   alpha: number;
   luminance: number;
   /** Средняя альфа по краю: у «листов» на весь экран края непрозрачные. */
   edge: number;
 } {
+  // Одна и та же текстура встречается у десятков квадов: без кэша
+  // `getImageData` пересчитывался на каждый квад при каждом компилировании.
+  const cached = textureStatsCache.get(texture);
+  if (cached) return cached;
   const size = 24;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -589,11 +739,13 @@ function textureStats(texture: HTMLImageElement | HTMLCanvasElement): {
     }
   }
   const total = Math.max(1, data.length / 4);
-  return {
+  const result = {
     alpha: alpha / total,
     luminance: luminance / Math.max(1e-6, alpha),
     edge: edge / Math.max(1, edgeCount),
   };
+  textureStatsCache.set(texture, result);
+  return result;
 }
 
 const seamlessCache = new WeakMap<
@@ -659,6 +811,24 @@ interface MeshSprite {
 
 const meshSpriteCache = new Map<string, MeshSprite | null>();
 
+function touchMeshSprite(key: string): MeshSprite | null | undefined {
+  if (!meshSpriteCache.has(key)) return undefined;
+  const value = meshSpriteCache.get(key) ?? null;
+  meshSpriteCache.delete(key);
+  meshSpriteCache.set(key, value);
+  return value;
+}
+
+function storeMeshSprite(key: string, sprite: MeshSprite | null): MeshSprite | null {
+  meshSpriteCache.set(key, sprite);
+  while (meshSpriteCache.size > MAX_MESH_SPRITES) {
+    const oldest = meshSpriteCache.keys().next().value;
+    if (oldest === undefined) break;
+    meshSpriteCache.delete(oldest);
+  }
+  return sprite;
+}
+
 /**
  * Запекает квад по настоящей геометрии меша.
  *
@@ -674,14 +844,13 @@ function bakeMeshSprite(
   scale: [number, number],
   key: string
 ): MeshSprite | null {
-  const cached = meshSpriteCache.get(key);
+  const cached = touchMeshSprite(key);
   if (cached !== undefined) return cached;
   const verts = mesh.v ?? [];
   const uvs = mesh.uv ?? [];
   const indices = mesh.idx ?? [];
   if (verts.length < 3 || uvs.length < verts.length || indices.length < 3) {
-    meshSpriteCache.set(key, null);
-    return null;
+    return storeMeshSprite(key, null);
   }
 
   let minX = Infinity;
@@ -706,8 +875,7 @@ function bakeMeshSprite(
   canvas.height = Math.max(1, Math.round(height * density));
   const context = canvas.getContext('2d');
   if (!context) {
-    meshSpriteCache.set(key, null);
-    return null;
+    return storeMeshSprite(key, null);
   }
 
   const textureWidth = texture.width || 1;
@@ -781,8 +949,89 @@ function bakeMeshSprite(
     height,
     offset: [((minX + maxX) / 2) * scale[0], ((minY + maxY) / 2) * scale[1]],
   };
-  meshSpriteCache.set(key, sprite);
-  return sprite;
+  return storeMeshSprite(key, sprite);
+}
+
+/**
+ * Ключ имени клипа: без регистра, разделителей и хвостов `_loop`/`_end`.
+ * В `animations` лежит библиотека клипов всего пакета (у `avg_062_black_02`
+ * их 47), поэтому без привязки к имени эффекта бралась чужая кривая.
+ */
+function clipKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[_\s-]*(loop|end|once|start)$/, '')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+/**
+ * Ядро имени без префикса `avg` и порядкового номера эффекта:
+ * `avg_064_a_flash_of_knife_01` и `AVG_a_flash_of_knife_01` → одно ядро.
+ */
+function clipCore(key: string): string {
+  return key.replace(/^avg/, '').replace(/^\d+/, '');
+}
+
+/**
+ * Порядковый номер эффекта в имени (`avg_066_...` → 66): `avg_066` и
+ * `AVG_66_...` — один и тот же эффект, а `AVG_070_daoguang_01` из библиотеки
+ * чужого пакета — уже нет.
+ */
+function clipNumber(name: string): number | null {
+  const match = /^avg[_\s-]*0*(\d+)/i.exec(name);
+  return match ? Number(match[1]) : null;
+}
+
+const CLIP_END = /(?:^|[_\s-])(end|once)$/i;
+const CLIP_LOOP = /(?:^|[_\s-])loop$/i;
+
+/**
+ * Клип самого эффекта, а не первый попавшийся из библиотеки.
+ *
+ * Приоритет: совпадение ядра имени, затем общий префикс; для пар
+ * `loop`/`end` выбираем вариант по флагу лупа. Если клип эффекта в выгрузке
+ * не нашёлся (в `animations` лежат только чужие клипы), возвращаем null:
+ * растворение тогда статично, и маска печётся по `material._Amount`.
+ */
+function selectAnimation(bundle: StoryFxBundle): FxAnimation | null {
+  const animations = bundle.index.animations ?? [];
+  if (!animations.length) return null;
+
+  const stemKey = clipCore(clipKey(bundle.index.stem));
+  if (!stemKey) return null;
+  const stemNumber = clipNumber(bundle.index.stem);
+  const loop = Boolean(bundle.index.loop);
+
+  let best: FxAnimation | null = null;
+  let bestScore = 0;
+  for (const animation of animations) {
+    const number = clipNumber(animation.name);
+    // Номер эффекта в имени должен совпадать (если он вообще есть).
+    if (stemNumber !== null && number !== null && stemNumber !== number) continue;
+    const core = clipCore(clipKey(animation.name));
+    let score = 0;
+    if (core === stemKey) score = 4;
+    else if (
+      core &&
+      (core.startsWith(stemKey) || stemKey.startsWith(core)) &&
+      Math.min(core.length, stemKey.length) >= 4
+    ) {
+      score = 2;
+    }
+    if (score > 0) {
+      if (loop) {
+        if (CLIP_LOOP.test(animation.name)) score += 2;
+        else if (CLIP_END.test(animation.name)) score -= 1;
+      } else if (CLIP_END.test(animation.name)) {
+        score += 1;
+      }
+    }
+    if (score > bestScore) {
+      best = animation;
+      bestScore = score;
+    }
+  }
+  return best;
 }
 
 /**
@@ -793,33 +1042,30 @@ function bakeMeshSprite(
  * кватерниона. Если меша в выгрузке нет, рисуем прямоугольником по масштабу.
  */
 function compileQuads(bundle: StoryFxBundle): RuntimeQuad[] {
-  const transforms = buildTransforms(bundle.index.prefabs ?? []);
-  const activity = buildActivity(bundle.index.prefabs ?? []);
+  const prefabs = bundle.index.prefabs ?? [];
+  const transforms = buildTransforms(prefabs);
+  const activity = buildActivity(prefabs, Boolean(bundle.index.loop));
   const quads: RuntimeQuad[] = [];
-
-  // Кривые `_Amount` из клипов: путь узла — CRC от пути относительно корня.
-  const amountCurves = new Map<number, Array<[number, number]>>();
-  let clipStop = 0;
-  for (const animation of bundle.index.animations ?? []) {
-    clipStop = Math.max(clipStop, animation.stop || 0);
-    for (const curve of animation.curves) {
-      if (curve.typeId !== 23 && curve.typeId !== 199) continue;
-      if (!curve.keys?.length) continue;
-      amountCurves.set(curve.path, curve.keys);
-    }
-  }
-
   const meshLibrary = bundle.index.meshes ?? {};
 
-  for (const node of walkNodes(bundle.index.prefabs ?? [])) {
+  interface QuadSource {
+    transform: Transform;
+    material: FxMaterial;
+    image: HTMLImageElement;
+    pathKey: number;
+    meshName: string | null;
+  }
+
+  const sources: QuadSource[] = [];
+  for (const node of walkNodes(prefabs)) {
     if (activity.get(node.path) === false) continue;
     const transform = transforms.get(node.path);
     if (!transform) continue;
-
     const meshName = (node.components ?? []).find(
       (component) => component.type === 'MeshFilter'
-    )?.mesh;
-    const mesh = meshName ? meshLibrary[meshName] : undefined;
+    )?.mesh ?? null;
+    const relative = node.path.split('/').slice(1).join('/');
+    const pathKey = crc32(relative);
 
     for (const component of node.components ?? []) {
       if (component.type !== 'MeshRenderer') continue;
@@ -828,93 +1074,131 @@ function compileQuads(bundle: StoryFxBundle): RuntimeQuad[] {
         if (!file) continue;
         const image = bundle.images.get(file);
         if (!image) continue;
-
-        // Кривая растворения именно этого узла (если клип её содержит).
-        const relative = node.path.split('/').slice(1).join('/');
-        const amountKeys = amountCurves.get(crc32(relative)) ?? null;
-
-        // Тинт и прозрачность квада живут в `_MainColor` (`_Color` почти
-        // всегда белый): у `avg_sunshine_01` это тёплый `[.53,.50,.44]` с
-        // альфой 0.116, без него луч заливал кадр белым.
-        const colors = material?.colors ?? {};
-        const color = (colors._MainColor ?? colors._Color ?? [1, 1, 1, 1]) as number[];
-        const dissolve = amountKeys ? null : dissolveMaskForMaterial(bundle, material);
-        // Если растворение анимируется клипом, текстуру берём целиком,
-        // а видимость считаем по кривой в каждом кадре.
-        const prepared = prepareTexture(
-          image,
-          [color[0] ?? 1, color[1] ?? 1, color[2] ?? 1],
-          dissolve
-        );
-        const axis = qrot(transform.rot, [1, 0, 0]);
-        const rotation = Math.atan2(axis[1], axis[0]);
-
-        // Меш: силуэт и UV берём из геометрии, спрайт печём один раз.
-        const sprite = mesh
-          ? bakeMeshSprite(
-              mesh,
-              prepared,
-              [transform.scale[0], transform.scale[1]],
-              `${meshName}|${material?.name ?? ''}|${image.src}|${
-                dissolve ? `${dissolve.image.src}|${dissolve.amount}|${dissolve.border}` : ''
-              }|${color.slice(0, 3).join(',')}|${transform.scale[0]},${transform.scale[1]}`
-            )
-          : null;
-
-        // `_DstBlend`: 10 = OneMinusSrcAlpha (обычная альфа), 0/1 = Zero/One —
-        // аддитивные материалы (лучи, вспышки, блики). Если аддитивную текстуру
-        // смешать как обычную, её чёрный фон накрывает кадр прямоугольником.
-        const floats = material?.floats;
-        const dstBlend = floats?._DstBlend;
-        const additive = dstBlend === 0 || dstBlend === 1;
-
-        // Оценка видимости — по готовому спрайту: у меша край текстуры
-        // обрезан геометрией, и «непрозрачный край» ничего не значит.
-        const stats = textureStats(sprite?.canvas ?? prepared);
-        // Растворённый слой или сплошная заливка кадра — не рисуем.
-        if (stats.alpha < 0.02) continue;
-        if (
-          !sprite &&
-          !additive &&
-          stats.alpha > 0.9 &&
-          (stats.luminance < 0.12 || stats.luminance > 0.94)
-        ) {
-          continue;
-        }
-        // Непрозрачные края — «лист» на весь кадр (снег, дым): в игре он
-        // маскируется другими слоями, статично даёт видимый прямоугольник.
-        // У аддитивных материалов чёрный край ничего не накрывает.
-        if (!sprite && !additive && stats.edge > 0.15) continue;
-
-        // Скролл `_MainUSpeed/_MainVSpeed`: в игре лучи, дым и блики камеры
-        // едут по UV. Маску растворения не двигаем — если она своя, текстура
-        // остаётся статичной, иначе застывшая виньетка уехала бы с кадра.
-        const dissolveFile = material?.textures?._DissolveTex?.file;
-        const scrollable = !dissolveFile || dissolveFile === file;
-        const scroll: [number, number] = scrollable
-          ? [
-              typeof floats?._MainUSpeed === 'number' ? floats._MainUSpeed : 0,
-              typeof floats?._MainVSpeed === 'number' ? floats._MainVSpeed : 0,
-            ]
-          : [0, 0];
-
-        quads.push({
-          texture: sprite?.canvas ?? prepared,
-          x: transform.pos[0],
-          y: transform.pos[1],
-          width: sprite?.width ?? (Math.abs(transform.scale[0]) || 1),
-          height: sprite?.height ?? (Math.abs(transform.scale[1]) || 1),
-          rotation,
-          alpha: clamp(color[3] ?? 1, 0, 1),
-          blend: additive ? 'add' : 'alpha',
-          amountKeys,
-          stop: clipStop,
-          // Запечённый спрайт статичен: UV внутри него уже не подвинуть.
-          scroll: sprite ? [0, 0] : scroll,
-          offset: sprite?.offset ?? [0, 0],
-        });
+        sources.push({ transform, material, image, pathKey, meshName });
       }
     }
+  }
+
+  // Свой клип эффекта и только его кривые `_Amount` (не из чужих клипов
+  // библиотеки и не `_Opacity`). При совпадении пути берём кривую с меньшим
+  // `index` — это первая материальная дорожка узла.
+  const animation = selectAnimation(bundle);
+  const amountCurves = new Map<number, { index: number; keys: Array<[number, number]> }>();
+  let clipStop = 0;
+  if (animation) {
+    clipStop = Math.max(0, animation.stop || 0);
+    for (const curve of animation.curves) {
+      if (curve.attribute !== AMOUNT_ATTRIBUTE) continue;
+      if (!curve.keys?.length) continue;
+      const current = amountCurves.get(curve.path);
+      if (!current || curve.index < current.index) {
+        amountCurves.set(curve.path, { index: curve.index, keys: curve.keys });
+      }
+    }
+  }
+
+  for (const { transform, material, image, pathKey, meshName } of sources) {
+    // Кривая растворения именно этого узла (если клип её содержит).
+    const amountKeys = amountCurves.get(pathKey)?.keys ?? null;
+
+    // Тинт и прозрачность квада живут в `_MainColor` (`_Color` почти
+    // всегда белый): у `avg_sunshine_01` это тёплый `[.53,.50,.44]` с
+    // альфой 0.116, без него луч заливал кадр белым.
+    const colors = material?.colors ?? {};
+    const color = (colors._MainColor ?? colors._Color ?? [1, 1, 1, 1]) as number[];
+
+    // Маску печём всегда — даже когда `_Amount` анимируется клипом.
+    // Раньше ветка `amountKeys ? null` отключала её, и маски
+    // `avg_062_black_02`/`white_02` не рисовали ничего.
+    const baseMask = dissolveMaskForMaterial(bundle, material);
+    let bakeAmount = baseMask?.amount ?? 0;
+    if (amountKeys && baseMask) {
+      const start = sampleKeys(amountKeys, 0, bakeAmount);
+      // Если клип стартует с полностью растворённого состояния (`avg_line_01`,
+      // `_Amount` 1 → 0), маску печём по минимальному значению: иначе она
+      // осталась бы пустой навсегда.
+      bakeAmount = start >= 0.9
+        ? Math.min(start, ...amountKeys.map((key) => key[1]))
+        : start;
+    }
+    const dissolve = baseMask ? { ...baseMask, amount: bakeAmount } : null;
+    const prepared = prepareTexture(
+      image,
+      [color[0] ?? 1, color[1] ?? 1, color[2] ?? 1],
+      dissolve
+    );
+    const axis = qrot(transform.rot, [1, 0, 0]);
+    const rotation = Math.atan2(axis[1], axis[0]);
+
+    // Меш: силуэт и UV берём из геометрии, спрайт печём один раз.
+    const sprite = meshName
+      ? bakeMeshSprite(
+          meshLibrary[meshName] ?? { v: [], uv: [], idx: [] },
+          prepared,
+          [transform.scale[0], transform.scale[1]],
+          `${meshName}|${material?.name ?? ''}|${textureId(prepared)}|${bakeAmount}|${
+            baseMask ? textureId(baseMask.image) : ''
+          }|${color.slice(0, 3).join(',')}|${transform.scale[0]},${transform.scale[1]}`
+        )
+      : null;
+
+    // `_DstBlend`: 10 = OneMinusSrcAlpha (обычная альфа), 0/1 = Zero/One —
+    // аддитивные материалы (лучи, вспышки, блики). Если аддитивную текстуру
+    // смешать как обычную, её чёрный фон накрывает кадр прямоугольником.
+    const floats = material?.floats;
+    const dstBlend = floats?._DstBlend;
+    const additive = dstBlend === 0 || dstBlend === 1;
+
+    // Оценка видимости — по готовому спрайту: у меша край текстуры
+    // обрезан геометрией, и «непрозрачный край» ничего не значит.
+    const stats = textureStats(sprite?.canvas ?? prepared);
+    // Растворённый слой или сплошная заливка кадра — не рисуем.
+    if (stats.alpha < 0.02) continue;
+    // Маска растворения сама задаёт силуэт: эвристики «лист на весь кадр»
+    // к ней не применимы, иначе `avg_062_black_02` снова отбрасывался бы.
+    if (!dissolve) {
+      if (
+        !sprite &&
+        !additive &&
+        stats.alpha > 0.9 &&
+        (stats.luminance < 0.12 || stats.luminance > 0.94)
+      ) {
+        continue;
+      }
+      // Непрозрачные края — «лист» на весь кадр (снег, дым): в игре он
+      // маскируется другими слоями, статично даёт видимый прямоугольник.
+      // У аддитивных материалов чёрный край ничего не накрывает.
+      if (!sprite && !additive && stats.edge > 0.15) continue;
+    }
+
+    // Скролл `_MainUSpeed/_MainVSpeed`: в игре лучи, дым и блики камеры
+    // едут по UV. Маску растворения не двигаем — если она своя, текстура
+    // остаётся статичной, иначе застывшая виньетка уехала бы с кадра.
+    const dissolveFile = material?.textures?._DissolveTex?.file;
+    const scrollable = !dissolveFile || dissolveFile === material?.textures?._MainTex?.file;
+    const scroll: [number, number] = scrollable
+      ? [
+          typeof floats?._MainUSpeed === 'number' ? floats._MainUSpeed : 0,
+          typeof floats?._MainVSpeed === 'number' ? floats._MainVSpeed : 0,
+        ]
+      : [0, 0];
+
+    quads.push({
+      texture: sprite?.canvas ?? prepared,
+      x: transform.pos[0],
+      y: transform.pos[1],
+      width: sprite?.width ?? (Math.abs(transform.scale[0]) || 1),
+      height: sprite?.height ?? (Math.abs(transform.scale[1]) || 1),
+      rotation,
+      alpha: clamp(color[3] ?? 1, 0, 1),
+      blend: additive ? 'add' : 'alpha',
+      amountKeys: dissolve ? amountKeys : null,
+      amountBase: bakeAmount,
+      stop: clipStop,
+      // Запечённый спрайт статичен: UV внутри него уже не подвинуть.
+      scroll: sprite ? [0, 0] : scroll,
+      offset: sprite?.offset ?? [0, 0],
+    });
   }
 
   return quads;
@@ -923,7 +1207,7 @@ function compileQuads(bundle: StoryFxBundle): RuntimeQuad[] {
 function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
   const transforms = buildTransforms(bundle.index.prefabs ?? []);
   const localScales = buildLocalScales(bundle.index.prefabs ?? []);
-  const activity = buildActivity(bundle.index.prefabs ?? []);
+  const activity = buildActivity(bundle.index.prefabs ?? [], Boolean(bundle.index.loop));
   const systems: RuntimeSystem[] = [];
 
   for (const system of bundle.index.systems ?? []) {
@@ -939,10 +1223,12 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
     // Default-Particle — заглушка материала, а не картинка эффекта.
     if (!source || !textureName || /default-particle/i.test(textureName)) continue;
 
-    const baseColor = sampleGradient(system.startColor, 0);
+    // Базовую текстуру частицы держим белой: цвет (`startColor × tint ×
+    // colorOverLife`) накладывается при отрисовке, иначе RGB градиента
+    // терялся и пламя не переходило из жёлтого в красный.
     const texture = prepareTexture(
       source,
-      [baseColor[0], baseColor[1], baseColor[2]],
+      [1, 1, 1],
       dissolveMask(bundle, renderer?.materials)
     );
 
@@ -1030,7 +1316,13 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
       particles: [],
       max: Math.min(system.max || 600, 600),
       tintAlpha: clamp((tint[3] ?? 1) * materialOpacity, 0, 1),
+      tint: [
+        clamp(tint[0] ?? 1, 0, 1),
+        clamp(tint[1] ?? 1, 0, 1),
+        clamp(tint[2] ?? 1, 0, 1),
+      ],
       burstFired: [],
+      cycle: 0,
       meshX,
       meshY,
       stretch:
@@ -1090,8 +1382,14 @@ function spawnParticle(runtime: RuntimeSystem, age = 0): Particle | null {
   let baseY = Math.max(0.1, sizeY * UNIT) * runtime.meshY * runtime.sizeScaleY;
   const start = sampleGradient(system.startColor, 0);
 
-  const vx = runtime.direction[0] * speed;
-  const vy = runtime.direction[1] * speed;
+  // Spread разыгрывается на каждую частицу: раньше угол брался один раз на
+  // систему, и все частицы конуса летели одним лучом.
+  const baseDirection =
+    runtime.spread > 0
+      ? rotated(runtime.direction, random(-runtime.spread, runtime.spread))
+      : runtime.direction;
+  const vx = baseDirection[0] * speed;
+  const vy = baseDirection[1] * speed;
   // Stretched Billboard: ширина — `startSize`, длина — скорость × lengthScale.
   // Без растяжения искры и слэши выглядят квадратами вместо полос.
   let rotation = spawnValue(system.startRotation, 0);
@@ -1120,23 +1418,75 @@ function spawnParticle(runtime: RuntimeSystem, age = 0): Particle | null {
     sizeX: baseX,
     sizeY: baseY,
     rotation,
+    // `rotationOverLife` — угловая скорость (рад/с), а не абсолютный угол:
+    // значение берём на спавне и интегрируем по времени.
+    omega: spawnValue(system.rotationOverLife, 0),
     alpha: clamp(start[3] * runtime.tintAlpha, 0, 1),
+    r: clamp(start[0] * runtime.tint[0], 0, 1),
+    g: clamp(start[1] * runtime.tint[1], 0, 1),
+    b: clamp(start[2] * runtime.tint[2], 0, 1),
     uvRow,
     history: [],
   };
 }
 
-export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
+/** Планировщик подготовки: тяжёлые `getImageData` не должны давать hitch. */
+function scheduleIdle(callback: () => void): () => void {
+  const request = (
+    window as unknown as {
+      requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+    }
+  ).requestIdleCallback;
+  if (typeof request === 'function') {
+    const id = request(callback, { timeout: 250 });
+    return () => {
+      (
+        window as unknown as { cancelIdleCallback?: (handle: number) => void }
+      ).cancelIdleCallback?.(id);
+    };
+  }
+  const id = window.setTimeout(callback, 16);
+  return () => window.clearTimeout(id);
+}
+
+export interface StoryFxCanvasProps {
+  name: string;
+  /** Время жизни `[effect]`: после него rAF останавливается. */
+  duration?: number;
+  /** Вызывается один раз, когда эффект завершён по `duration` или затих. */
+  onComplete?: () => void;
+}
+
+export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
+  name,
+  duration,
+  onComplete,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Колбэки и длительность держим в ref: их смена не должна перезапускать
+  // дорогую загрузку и компиляцию эффекта.
+  const durationRef = useRef(duration);
+  durationRef.current = duration;
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     let cancelled = false;
+    let finished = false;
     let frame = 0;
     let started = false;
     let last = 0;
     let runtime: RuntimeSystem[] = [];
     let quads: RuntimeQuad[] = [];
     let clock = 0;
+    // Время жизни `duration` считается от монтирования, а не от старта
+    // анимации: загрузка префаба не должна «продлевать» эффект.
+    const mountedAt = performance.now();
+
+    // Размер и DPR кэшируются по ResizeObserver, а не читаются каждый кадр.
+    let cssWidth = 0;
+    let cssHeight = 0;
+    let ratio = 1;
 
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
@@ -1144,22 +1494,35 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
     if (!context) return undefined;
     const ctx: CanvasRenderingContext2D = context;
 
-    void loadStoryFx(name).then((loaded) => {
-      if (cancelled || !loaded) return;
-      const systems = compileSystems(loaded);
-      // Квады `MeshRenderer` — не только «эффекты без частиц»: у слэшей и
-      // линий это основной слой, а частицы лишь добавляют искры.
-      quads = compileQuads(loaded);
-      if (!systems.length && !quads.length) return;
-      runtime = systems;
-      start();
-    });
+    const measure = () => {
+      cssWidth = canvas.clientWidth;
+      cssHeight = canvas.clientHeight;
+      ratio = Math.min(window.devicePixelRatio || 1, 2);
+    };
+    measure();
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measure);
+      observer.observe(canvas);
+    }
+    // Смена DPR (перетаскивание окна между мониторами) не меняет размер.
+    window.addEventListener('resize', measure);
+
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      onCompleteRef.current?.();
+    };
 
     const step = (now: number) => {
-      if (cancelled) return;
-      frame = requestAnimationFrame(step);
+      if (cancelled || finished) return;
       if (document.hidden) {
         last = now;
+        frame = requestAnimationFrame(step);
         return;
       }
       const delta = last ? Math.min(0.05, (now - last) / 1000) : 0;
@@ -1167,12 +1530,29 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
       update(runtime, delta);
       clock += delta;
       draw(runtime, quads, clock);
+
+      const limit = durationRef.current;
+      if (typeof limit === 'number' && limit > 0) {
+        const age = (now - mountedAt) / 1000;
+        if (age >= limit) {
+          finish();
+          return;
+        }
+      }
+      // Одноразовый эффект без живых частиц и анимированных квадов больше
+      // ничего не нарисует: не жжём rAF вхолостую.
+      if (isIdle()) {
+        finish();
+        return;
+      }
+      frame = requestAnimationFrame(step);
     };
 
     const start = () => {
-      if (started) return;
+      if (started || cancelled || finished) return;
       started = true;
       prewarm(runtime);
+      last = 0;
       frame = requestAnimationFrame(step);
     };
 
@@ -1180,13 +1560,71 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
       for (const system of systems) {
         if (!system.system.prewarm) continue;
         const life = spawnValue(system.system.life, 1);
-        const count = Math.min(system.max, Math.round(system.rate * life));
+        const count = Math.min(
+          system.max,
+          Math.round((system.rate + system.rateDistance) * life)
+        );
         for (let index = 0; index < count; index += 1) {
-          const particle = spawnParticle(system, Math.random() * life);
-          if (particle) system.particles.push(particle);
+          const age = Math.random() * life;
+          const particle = spawnParticle(system, 0);
+          if (!particle) continue;
+          // Прогреваем не только возраст, но и позицию/скорость: иначе
+          // первые секунды у эмиттера висело плотное пятно.
+          warmParticle(particle, system, age);
+          system.particles.push(particle);
         }
       }
     }
+
+    function warmParticle(particle: Particle, system: RuntimeSystem, age: number) {
+      if (age <= 0) return;
+      const steps = Math.min(40, Math.max(1, Math.ceil(age / 0.05)));
+      const dt = age / steps;
+      for (let index = 0; index < steps; index += 1) {
+        updateParticle(particle, system, dt);
+      }
+      particle.age = age;
+    }
+
+    function isIdle(): boolean {
+      for (const system of runtime) {
+        const duration = Math.max(0.1, system.system.duration || 0.1);
+        if (system.system.loop) {
+          // Циклящий эффект живёт, пока у него есть источник эмиссии.
+          const bursts = system.system.bursts ?? [];
+          if (system.system.rate || system.system.rateOverDistance || bursts.length) {
+            return false;
+          }
+          continue;
+        }
+        if (system.elapsed < duration || system.elapsed < system.delay) return false;
+      }
+      if (runtime.some((system) => system.particles.length > 0)) return false;
+      for (const quad of quads) {
+        if (quad.amountKeys && clock < quad.stop) return false;
+        if (quad.scroll[0] || quad.scroll[1]) {
+          const axes = seamlessAxes(quad.texture);
+          if ((quad.scroll[0] && axes.h) || (quad.scroll[1] && axes.v)) return false;
+        }
+      }
+      return true;
+    }
+
+    let cancelIdle: (() => void) | null = null;
+    void loadStoryFx(name).then((loaded) => {
+      if (cancelled || !loaded) return;
+      // Компиляция делает `getImageData/putImageData` и растеризацию мешей:
+      // у тяжёлых эффектов это давало hitch на первом кадре. Уводим её в idle.
+      cancelIdle = scheduleIdle(() => {
+        if (cancelled || finished) return;
+        // Квады `MeshRenderer` — не только «эффекты без частиц»: у слэшей и
+        // линий это основной слой, а частицы лишь добавляют искры.
+        runtime = compileSystems(loaded);
+        quads = compileQuads(loaded);
+        if (!runtime.length && !quads.length) return;
+        start();
+      });
+    });
 
     function emit(system: RuntimeSystem, count: number, total: number): number {
       let guard = 0;
@@ -1217,18 +1655,65 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
       return total;
     }
 
+    /** Один шаг физики частицы: гравитация, velocity-модуль, поворот. */
+    function updateParticle(particle: Particle, system: RuntimeSystem, delta: number) {
+      particle.age += delta;
+      const progress = clamp(particle.age / particle.life, 0, 1);
+
+      // Unity: gravityModifier умножает гравитацию мира (9.81 м/с²),
+      // а не «единицу» — без коэффициента падение было в 9.81 раза слабее.
+      const gravity = sampleCurve(system.system.gravity, progress, 0);
+      particle.vy -= gravity * 9.81 * UNIT * delta;
+
+      const velocity = system.system.velocity;
+      if (velocity?.enabled) {
+        particle.x += sampleCurve(velocity.x, progress, 0) * UNIT * delta;
+        particle.y += sampleCurve(velocity.y, progress, 0) * UNIT * delta;
+      }
+
+      particle.x += particle.vx * delta;
+      particle.y += particle.vy * delta;
+      // `rotationOverLife` — рад/с, угол интегрируется по времени.
+      particle.rotation += particle.omega * delta;
+
+      // Trail: запоминаем точки, пока частица не ушла дальше
+      // `minVertexDistance`; старые отваливаются по времени жизни полосы.
+      if (system.trail) {
+        const previous = particle.history[particle.history.length - 1];
+        const moved = previous
+          ? Math.hypot(particle.x - previous.x, particle.y - previous.y)
+          : Infinity;
+        if (moved >= system.trail.minDistance) {
+          particle.history.push({ x: particle.x, y: particle.y, age: particle.age });
+        }
+        const cutoff = particle.age - system.trail.lifetime;
+        while (particle.history.length && particle.history[0].age < cutoff) {
+          particle.history.shift();
+        }
+        if (particle.history.length > 64) particle.history.shift();
+      }
+    }
+
     function update(systems: RuntimeSystem[], delta: number) {
       let total = systems.reduce((count, system) => count + system.particles.length, 0);
       for (const system of systems) {
         const duration = Math.max(0.1, system.system.duration || 0.1);
         system.elapsed += delta;
 
+        // Номер цикла `duration`: на новом цикле счётчики burst сбрасываются,
+        // иначе glitch/tvnoise/вспышки срабатывали один раз и замирали.
+        const cycle = Math.floor(system.elapsed / duration);
+        if (cycle !== system.cycle) {
+          system.cycle = cycle;
+          system.burstFired = [];
+        }
+        const cycleTime = system.elapsed - cycle * duration;
+
         // `rateOverTime` — кривая по времени системы, а не константа: у части
         // эффектов она стартует с нуля и растёт. Раньше значение бралось
         // один раз в t=0, и такие системы не выпускали ни одной частицы.
-        const phase = (system.elapsed % duration) / duration;
-        const oneShotDone =
-          !system.system.loop && system.elapsed > duration;
+        const oneShotDone = !system.system.loop && system.elapsed > duration;
+        const phase = oneShotDone ? 1 : cycleTime / duration;
         const rate = oneShotDone || system.elapsed < system.delay
           ? 0
           : Math.max(
@@ -1248,7 +1733,6 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
 
         // Bursts: `[time, count, cycles, interval]` — вспышки и взрывы.
         const bursts = system.system.bursts ?? [];
-        if (!system.burstFired) system.burstFired = [];
         for (let index = 0; index < bursts.length; index += 1) {
           const burst = bursts[index];
           if (oneShotDone || system.elapsed < system.delay) continue;
@@ -1256,55 +1740,20 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
           const interval = Math.max(0.0001, burst.interval ?? 0);
           let fired = system.burstFired[index] ?? 0;
           while (fired < cycles) {
+            // Время вспышки — внутри текущего цикла `duration`.
             const time = burst.time + fired * interval;
-            if (system.elapsed < time) break;
+            if (cycleTime < time) break;
             fired += 1;
-            const count = Math.max(
-              0,
-              sampleCurve(burst.count, phase, 0)
-            );
+            const count = Math.max(0, sampleCurve(burst.count, phase, 0));
             total = emit(system, count, total);
           }
           system.burstFired[index] = fired;
         }
 
         const alive: Particle[] = [];
-        const velocity = system.system.velocity;
         for (const particle of system.particles) {
-          particle.age += delta;
+          updateParticle(particle, system, delta);
           if (particle.age >= particle.life) continue;
-          const progress = particle.age / particle.life;
-
-          // Unity: gravityModifier умножает гравитацию мира (9.81 м/с²),
-          // а не «единицу» — без коэффициента падение было в 9.81 раза слабее.
-          const gravity = sampleCurve(system.system.gravity, progress, 0);
-          particle.vy -= gravity * 9.81 * UNIT * delta;
-
-          if (velocity?.enabled) {
-            particle.x += sampleCurve(velocity.x, progress, 0) * UNIT * delta;
-            particle.y += sampleCurve(velocity.y, progress, 0) * UNIT * delta;
-          }
-
-          particle.x += particle.vx * delta;
-          particle.y += particle.vy * delta;
-
-          // Trail: запоминаем точки, пока частица не ушла дальше
-          // `minVertexDistance`; старые отваливаются по времени жизни полосы.
-          if (system.trail) {
-            const last = particle.history[particle.history.length - 1];
-            const moved = last
-              ? Math.hypot(particle.x - last.x, particle.y - last.y)
-              : Infinity;
-            if (moved >= system.trail.minDistance) {
-              particle.history.push({ x: particle.x, y: particle.y, age: particle.age });
-            }
-            const cutoff = particle.age - system.trail.lifetime;
-            while (particle.history.length && particle.history[0].age < cutoff) {
-              particle.history.shift();
-            }
-            if (particle.history.length > 64) particle.history.shift();
-          }
-
           alive.push(particle);
         }
         system.particles = alive;
@@ -1312,11 +1761,8 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
     }
 
     function draw(systems: RuntimeSystem[], layers: RuntimeQuad[], elapsed: number) {
-      const cssWidth = canvas?.clientWidth ?? 0;
-      const cssHeight = canvas?.clientHeight ?? 0;
       if (!canvas || !cssWidth || !cssHeight) return;
 
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const pixelWidth = Math.round(cssWidth * ratio);
       const pixelHeight = Math.round(cssHeight * ratio);
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -1343,8 +1789,14 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
         if (quad.amountKeys) {
           // Клип играет один раз: после `stop` держим последний ключ.
           const time = quad.stop > 0 ? Math.min(elapsed, quad.stop) : elapsed;
-          const amount = sampleKeys(quad.amountKeys, time, 0);
-          alpha *= clamp(1 - amount, 0, 1);
+          const amount = sampleKeys(quad.amountKeys, time, quad.amountBase);
+          // Маска запечена на `amountBase`; относительно неё считаем, насколько
+          // слой ещё открыт. Растворение «в ноль» гасит, «открытие» держит 1.
+          alpha *= clamp(
+            (1 - amount) / Math.max(0.05, 1 - quad.amountBase),
+            0,
+            1
+          );
         }
         if (alpha < 0.01) continue;
 
@@ -1413,6 +1865,11 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
         ctx.globalCompositeOperation = system.blend === 'add' ? 'lighter' : 'source-over';
         for (const particle of system.particles) {
           if (particle.history.length < 2) continue;
+          const trailTexture = tintTexture(system.texture, [
+            particle.r,
+            particle.g,
+            particle.b,
+          ]);
           const points = [
             ...particle.history,
             { x: particle.x, y: particle.y, age: particle.age },
@@ -1439,7 +1896,7 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
             ctx.save();
             ctx.translate(centerX + to.x * factor, centerY - to.y * factor);
             ctx.rotate(Math.atan2(dy, dx));
-            ctx.drawImage(system.texture, -length, -width / 2, length, width);
+            ctx.drawImage(trailTexture, -length, -width / 2, length, width);
             ctx.restore();
           }
         }
@@ -1461,11 +1918,15 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
             : 1;
           const width = Math.max(1, particle.sizeX * factor * sizeOver);
           const height = Math.max(1, particle.sizeY * factor * sizeOver);
-          const rotation =
-            particle.rotation +
-            (system.system.rotationOverLife
-              ? sampleCurve(system.system.rotationOverLife, progress, 0)
-              : 0);
+          // `rotationOverLife` уже проинтегрирован в `particle.rotation`.
+          const rotation = particle.rotation;
+          // RGB градиента и тинта: пламя переходит из жёлтого в красный,
+          // а не только гаснет по альфе.
+          const texture = tintTexture(system.texture, [
+            particle.r * color[0],
+            particle.g * color[1],
+            particle.b * color[2],
+          ]);
 
           ctx.globalAlpha = alpha;
           ctx.save();
@@ -1478,7 +1939,6 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
           if (rotation) ctx.rotate(-rotation);
 
           const uv = system.system.uv;
-          const texture = system.texture;
           if (system.pattern && !(uv && uv.tilesX * uv.tilesY > 1)) {
             // Ползущая текстура: заливка повторяющимся узором со сдвигом UV.
             ctx.fillStyle = system.pattern;
@@ -1525,7 +1985,11 @@ export const StoryFxCanvas: React.FC<{ name: string }> = ({ name }) => {
 
     return () => {
       cancelled = true;
+      finished = true;
       if (frame) cancelAnimationFrame(frame);
+      cancelIdle?.();
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
     };
   }, [name]);
 

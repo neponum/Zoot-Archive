@@ -26,8 +26,8 @@ import { LogModal } from './story/LogModal';
 import { BugReportModal } from './story/BugReportModal';
 import { StoryHelpModal } from './story/StoryHelpModal';
 import { StoryLoadingScreen } from './story/StoryLoadingScreen';
-import { StoryBgEffectLayer } from './story/StoryBgEffectLayer';
-import { ensureStoryFx, prefetchStoryFx } from '../services/story/storyFxAssets';
+import { StoryBgEffectLayer, StoryBgEffectSlot } from './story/StoryBgEffectLayer';
+import { ensureStoryFx, prefetchStoryFx, cancelStoryFxPrefetch } from '../services/story/storyFxAssets';
 import type { StoryOperationBrief } from './MainThemeStoryView';
 import { StoryErrorScreen } from './story/StoryErrorScreen';
 import { useToast } from './ui/Toast';
@@ -36,6 +36,7 @@ import {
   initialState,
   CharacterSlotData,
   StoryActiveEffect,
+  StoryBgEffect,
 } from '../hooks/useStoryReducer';
 import { useStoryControls } from '../hooks/useStoryControls';
 import { AUTO_ADVANCE_DELAY, SKIP_SPEEDS } from '../constants';
@@ -283,20 +284,42 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   useEffect(() => {
     isSkippingRef.current = isSkipping;
   }, [isSkipping]);
+  useEffect(() => {
+    isBlockingRef.current = isBlocking;
+    isCinematicRef.current = isCinematic;
+  }, [isBlocking, isCinematic]);
   const isProcessing = useRef(false);
   const selectedChoicesRef = useRef<Set<string>>(new Set());
   const autoAdvanceTimer = useRef<NodeJS.Timeout | null>(null);
   const lastAdvanceTime = useRef<number>(0);
   const lastSkipTime = useRef<number>(0);
   const skipBlockerRef = useRef(false);
+  /** Клик, пришедший во время неблокирующего прогона: применим в его конце. */
+  const pendingAdvanceRef = useRef(false);
+  /** Всегда актуальный `advance` для отложенного клика. */
+  const advanceRef = useRef<(fromDeferred?: boolean) => void>(() => {});
+  const isBlockingRef = useRef(isBlocking);
+  const isCinematicRef = useRef(isCinematic);
+  /** Открыта ли хоть одна модалка: отложенный клик не должен листать под ней. */
+  const modalOpenRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const shakeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const flashTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const activeAudioTimeoutsRef = useRef<NodeJS.Timeout[]>([]);
+  /** Время жизни `[effect]`: ключ эффекта → таймер `REMOVE_EFFECT`. */
+  const effectTimeoutsRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
 
+  // Отложенное аудио (`[PlayMusic/PlaySound(delay=N)]`) относится к сцене, а
+  // не к реплике: очищаем его только при смене сцены/выходе. Иначе звук,
+  // запущенный предыдущей репликой, не успевал заиграть вовсе.
   const clearAudioTimeouts = useCallback(() => {
     activeAudioTimeoutsRef.current.forEach(t => clearTimeout(t));
     activeAudioTimeoutsRef.current = [];
+  }, []);
+
+  // Тряска и вспышка — короткоживущие эффекты: гасим их при смене сцены/скипе,
+  // но не на каждой реплике (иначе `[CameraShake(duration>=3)]` обрывается).
+  const clearTransientTimers = useCallback(() => {
     if (shakeTimeoutRef.current) {
       clearTimeout(shakeTimeoutRef.current);
       shakeTimeoutRef.current = null;
@@ -308,6 +331,18 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       dispatch({ type: 'SET_FLASH', payload: { active: false, duration: 0 } });
     }
   }, []);
+
+  const clearEffectTimeouts = useCallback(() => {
+    effectTimeoutsRef.current.forEach(t => clearTimeout(t));
+    effectTimeoutsRef.current.clear();
+  }, []);
+
+  /** Полная очистка таймеров сцены: смена главы, прыжок по логу, выход. */
+  const clearSceneTimers = useCallback(() => {
+    clearAudioTimeouts();
+    clearTransientTimers();
+    clearEffectTimeouts();
+  }, [clearAudioTimeouts, clearTransientTimers, clearEffectTimeouts]);
   const [isFullscreen, setIsFullscreen] = React.useState(false);
   const [showBugReport, setShowBugReport] = React.useState(false);
   /** Памятка «как читать»: открывается с экрана загрузки и из верхней панели. */
@@ -403,7 +438,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const processLine = useCallback(async (startIndex: number) => {
     const token = {};
     processToken.current = token;
-    clearAudioTimeouts();
+    // Отложенное аудио и тряска предыдущей сцены не сбрасываются здесь:
+    // их время жизни — до смены сцены/выхода (см. clearSceneTimers).
     isProcessing.current = true;
 
     try {
@@ -461,6 +497,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
         switch (line.type) {
           case 'playvideo': {
             if (!line.src || isSkipping) break;
+            // Клик, накопленный во время загрузки, не должен перескочить видео.
+            pendingAdvanceRef.current = false;
             const src = /^https?:\/\//i.test(line.src)
               ? line.src
               : `https://torappu.prts.wiki/assets/${line.src.replace(/^\/+/, '')}`;
@@ -472,6 +510,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
           case 'decision':
             skipBlockerRef.current = false;
+            // Выбор нельзя «пролистнуть» отложенным кликом.
+            pendingAdvanceRef.current = false;
             selectedChoicesRef.current.clear();
             dispatch({ type: 'SET_DECISION', payload: line });
             dispatch({ type: 'SET_INDEX', payload: index });
@@ -941,10 +981,10 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               if (url) {
                 currentBgmRef.current = { url, volume: line.volume || 0.5, introUrl, assetName: line.assetName, introAssetName: line.introAssetName };
                 if (line.delay && !isSkipping) {
+                  // Отложенный запуск живёт до смены сцены (clearSceneTimers),
+                  // а не до следующей реплики: иначе звук терялся при листании.
                   const t = setTimeout(() => {
-                    if (processToken.current === token) {
-                      audioManager.playBGM(url, line.volume || 0.5, 1000, introUrl, line.assetName, line.introAssetName);
-                    }
+                    audioManager.playBGM(url, line.volume || 0.5, 1000, introUrl, line.assetName, line.introAssetName);
                   }, line.delay * 1000);
                   activeAudioTimeoutsRef.current.push(t);
                 } else {
@@ -960,23 +1000,23 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               if (processToken.current !== token) return;
               if (url) {
                 if (line.delay && !isSkipping) {
-                  // If blocking and have delay, we should wait for delay
+                  // If blocking and have delay, we should wait for delay.
+                  // Через waitForCompletion, а не «сырой» setTimeout: skip
+                  // не должен висеть N секунд.
                   if (line.block) {
                      dispatch({ type: 'SET_BLOCKING', payload: true });
-                     await new Promise(r => {
-                       const t = setTimeout(r, line.delay! * 1000);
-                       activeAudioTimeoutsRef.current.push(t);
-                     });
+                     if (!await waitForCompletion(line.delay)) return;
+                     if (processToken.current !== token) return;
+                     const playPromise = audioManager.playSFX(url, line.volume || 1, line.loop || false, line.channel);
+                     await Promise.race([playPromise, waitForCompletion(line.duration || 0.15)]);
                      if (processToken.current === token) {
-                       const playPromise = audioManager.playSFX(url, line.volume || 1, line.loop || false, line.channel);
-                       await Promise.race([playPromise, waitForCompletion(line.duration || 0.15)]);
+                       dispatch({ type: 'SET_BLOCKING', payload: false });
                      }
-                     dispatch({ type: 'SET_BLOCKING', payload: false });
                   } else {
+                    // Отложенный звук не привязан к токену реплики: он
+                    // относится к сцене и снимается в clearSceneTimers.
                     const t = setTimeout(() => {
-                      if (processToken.current === token) {
-                        audioManager.playSFX(url, line.volume || 1, line.loop || false, line.channel);
-                      }
+                      audioManager.playSFX(url, line.volume || 1, line.loop || false, line.channel);
                     }, line.delay * 1000);
                     activeAudioTimeoutsRef.current.push(t);
                   }
@@ -1304,36 +1344,62 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             const rawName = (line.effect || '').trim();
             // `[effect]` без имени снимает все наложенные эффекты.
             if (!rawName) {
+              clearEffectTimeouts();
               dispatch({ type: 'CLEAR_EFFECTS' });
               break;
             }
             // Часть переменных `$e_*` — это звуки (`Sound_Beta_2/...`),
             // а не префабы: рисовать для них нечего.
             if (rawName.includes('/') || /^sound_/i.test(rawName)) break;
-            dispatch({
-              type: 'ADD_EFFECT',
-              payload: {
-                id: `${rawName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                name: rawName.replace(/^\$/, ''),
-                layer: line.layer ?? 1,
-                x: line.x,
-                y: line.y,
-                xto: line.xTo,
-                yto: line.yTo,
-                moveTime: line.moveTime,
-              },
-            });
+            const effectName = rawName.replace(/^\$/, '');
+            const effectDuration = line.duration;
+            const effectPayload: StoryActiveEffect = {
+              id: `${rawName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: effectName,
+              layer: line.layer ?? 1,
+              x: line.x,
+              y: line.y,
+              xto: line.xTo,
+              yto: line.yTo,
+              moveTime: line.moveTime,
+              duration: effectDuration,
+              fadeType: line.fadeType,
+              key: line.key,
+            };
+            dispatch({ type: 'ADD_EFFECT', payload: effectPayload });
+            // Повторный показ того же эффекта отменяет старый срок жизни.
+            const effectKey = effectName.toLowerCase();
+            const pendingRemoval = effectTimeoutsRef.current.get(effectKey);
+            if (pendingRemoval) {
+              clearTimeout(pendingRemoval);
+              effectTimeoutsRef.current.delete(effectKey);
+            }
+            // `[effect(duration=N)]` живёт N секунд, а не до конца главы:
+            // снимаем после затухания (0.25 с — запас на fade-out).
+            if (effectDuration && effectDuration > 0) {
+              effectTimeoutsRef.current.set(effectKey, setTimeout(() => {
+                effectTimeoutsRef.current.delete(effectKey);
+                dispatch({ type: 'REMOVE_EFFECT', payload: effectName });
+              }, (effectDuration + 0.25) * 1000));
+            }
             break;
           }
 
           case 'stopeffect': {
             const rawName = (line.effect || '').trim();
             if (rawName) {
+              const effectName = rawName.replace(/^\$/, '');
+              const pendingRemoval = effectTimeoutsRef.current.get(effectName.toLowerCase());
+              if (pendingRemoval) {
+                clearTimeout(pendingRemoval);
+                effectTimeoutsRef.current.delete(effectName.toLowerCase());
+              }
               dispatch({
                 type: 'REMOVE_EFFECT',
-                payload: rawName.replace(/^\$/, ''),
+                payload: effectName,
               });
             } else {
+              clearEffectTimeouts();
               dispatch({ type: 'CLEAR_EFFECTS' });
             }
             break;
@@ -1342,18 +1408,24 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           case 'bgeffect': {
             const rawName = (line.assetName || '').trim();
             if (!rawName) {
-              dispatch({ type: 'SET_BG_EFFECT', payload: null });
+              // Пустой `[bgeffect]` гасит только свой слой, остальные живут
+              // (payload `{ effect: null, clearLayer }`).
+              dispatch({ type: 'SET_BG_EFFECT', payload: { effect: null, clearLayer: line.layer } });
               break;
             }
             // `$eb_snow` → `eb_snow`: префикс — синтаксис скрипта, не имя файла.
             dispatch({
               type: 'SET_BG_EFFECT',
               payload: {
-                id: `${rawName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                name: rawName.replace(/^\$/, ''),
-                layer: line.layer ?? 1,
-                x: line.x,
-                y: line.y,
+                effect: {
+                  id: `${rawName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  name: rawName.replace(/^\$/, ''),
+                  layer: line.layer ?? 1,
+                  x: line.x,
+                  y: line.y,
+                  duration: line.duration,
+                  fadeType: line.fadeType,
+                },
               },
             });
             break;
@@ -1512,9 +1584,24 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
         }
       }
     } finally {
-      isProcessing.current = false;
-      dispatch({ type: 'SET_BLOCKING', payload: false });
-      dispatch({ type: 'SET_CINEMATIC', payload: false });
+      // Старый прогон (например, после jumpToLine) не должен сбрасывать
+      // блокировку/кинематик нового.
+      if (processToken.current === token) {
+        isProcessing.current = false;
+        dispatch({ type: 'SET_BLOCKING', payload: false });
+        dispatch({ type: 'SET_CINEMATIC', payload: false });
+
+        // Клик пришёл, пока прогон неблокирующе грузил фон/CG. Не глотаем
+        // его: долистываем сразу после завершения прогона.
+        if (pendingAdvanceRef.current) {
+          pendingAdvanceRef.current = false;
+          setTimeout(() => {
+            if (processToken.current === token && !isProcessing.current) {
+              advanceRef.current(true);
+            }
+          }, 0);
+        }
+      }
     }
   }, [lines]);
 
@@ -1524,10 +1611,14 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     processToken.current = token;
     isProcessing.current = false;
     skipBlockerRef.current = false;
+    pendingAdvanceRef.current = false;
     if (autoAdvanceTimer.current) {
       clearTimeout(autoAdvanceTimer.current);
       autoAdvanceTimer.current = null;
     }
+    // Прыжок по логу — смена сцены: отложенное аудио, тряска и эффекты
+    // прошлого места не должны догонять новое.
+    clearSceneTimers();
 
     // Parse the snapshot
     let parsedState;
@@ -1557,7 +1648,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       shakeTimeoutRef.current = null;
     }
     dispatch({ type: 'SET_SHAKE', payload: { isShaking: false, config: null } });
-
     // 3. update react state
     dispatch({
       type: 'RESTORE_STATE',
@@ -1580,10 +1670,14 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
     // 5. resume processLine
     processLine(lineIndex);
-  }, [processLine]);
+  }, [processLine, clearSceneTimers]);
 
-  const advance = useCallback(() => {
+  const advance = useCallback((fromDeferred = false) => {
+    // До старта сцены хоткеи/Space/Enter не должны уводить из главы.
+    if (!isReadyToStart || lines.length === 0) return;
     if (currentDecision) return;
+    // Под открытой модалкой (в т.ч. «Пропустить историю?») не листаем.
+    if (modalOpenRef.current) return;
 
     // If we are currently in a blocking effect, signal to skip it and let processLine continue naturally
     if (isBlocking) {
@@ -1601,21 +1695,25 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       return;
     }
 
-    // If processLine is actively executing script tags in its loop, don't re-enter processLine
+    // If processLine is actively executing script tags in its loop, don't re-enter processLine.
+    // Клик не глотаем: ставим отложенный advance, который сработает в конце прогона.
     if (isProcessing.current) {
-      skipBlockerRef.current = true;
+      pendingAdvanceRef.current = true;
       return;
     }
 
     const now = Date.now();
-    if (!isSkipping && now - lastAdvanceTime.current < 250) return;
+    // Отложенный клик уже пережил ожидание прогона — не глотаем его
+    // повторно 250-мс защитой от двойного нажатия.
+    if (!isSkipping && !fromDeferred && now - lastAdvanceTime.current < 250) return;
     lastAdvanceTime.current = now;
 
     if (currentIndexRef.current >= lines.length - 1) {
       dispatch({ type: 'SET_SKIPPING', payload: false });
       dispatch({ type: 'SET_AUTO', payload: false });
       processToken.current = {};
-      clearAudioTimeouts();
+      pendingAdvanceRef.current = false;
+      clearSceneTimers();
       audioManager.stopAll();
       localStorage.removeItem(`ak-story-index-${activeStoryTxt}`);
 
@@ -1642,7 +1740,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     }
 
     // If we just skipped the typewriter, prevent immediate advance to next line unless skipping whole story
-    if (!isSkipping && now - lastSkipTime.current < 250) return;
+    if (!fromDeferred && !isSkipping && now - lastSkipTime.current < 250) return;
 
     processLine(currentIndexRef.current + 1);
   }, [
@@ -1653,7 +1751,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     currentDecision,
     isTypewriterFinished,
     isBlocking,
-    clearAudioTimeouts,
+    isReadyToStart,
+    clearSceneTimers,
     activeStoryTxt,
     onComplete,
     sceneSelection.beg,
@@ -1662,18 +1761,23 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     sceneOptions?.end,
   ]);
 
+  // Отложенный клик в finally `processLine` должен звать самый свежий advance.
+  advanceRef.current = advance;
+
   const controls = useStoryControls({
     isAuto,
     isSkipping,
     isHoldingSkip,
     currentDecision,
     showBackConfirm,
+    showSkipConfirm,
     showSettings,
     showLog,
     showBugReport,
     showHelp,
     showUI,
     isTypewriterFinished,
+    enabled: isReadyToStart && !loading,
     setShowUI: (val) => dispatch({ type: 'SET_SHOW_UI', payload: val }),
     advance,
     setIsSkipping: (skipping) => dispatch({ type: 'SET_SKIPPING', payload: skipping }),
@@ -1685,6 +1789,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     onToggleSettings: () => dispatch({ type: 'SET_SHOW_SETTINGS', payload: !showSettings }),
     onToggleFullscreen: toggleFullscreen,
     onCloseModal: () => {
+      if (showSkipConfirm) setShowSkipConfirm(false);
       if (showSettings) dispatch({ type: 'SET_SHOW_SETTINGS', payload: false });
       if (showLog) dispatch({ type: 'SET_SHOW_LOG', payload: false });
       if (showBugReport) setShowBugReport(false);
@@ -1694,18 +1799,36 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     onOpenBackConfirm: () => dispatch({ type: 'SET_SHOW_BACK_CONFIRM', payload: true }),
   });
 
-  // Auto advance logic
+  // Auto advance logic. Авто не завязано на видимость интерфейса (H не должен
+  // его останавливать), но не срабатывает под модалками, выборами и на время
+  // блокирующих/кинематографичных сцен.
   useEffect(() => {
     if (autoAdvanceTimer.current) clearTimeout(autoAdvanceTimer.current);
-    if (isAuto && showUI && !isSkipping && !currentDecision && !showBackConfirm && !showSettings && !showLog && !showBugReport && !showHelp && isTypewriterFinished) {
+    if (
+      isAuto &&
+      !isSkipping &&
+      !currentDecision &&
+      !showBackConfirm &&
+      !showSkipConfirm &&
+      !showSettings &&
+      !showLog &&
+      !showBugReport &&
+      !showHelp &&
+      !isBlocking &&
+      !isCinematic &&
+      isTypewriterFinished
+    ) {
       autoAdvanceTimer.current = setTimeout(() => {
+        // Двойная страховка: не режем блокирующую анимацию и не листаем
+        // посреди прогона, даже если состояние ещё не перерисовалось.
+        if (isBlockingRef.current || isCinematicRef.current || isProcessing.current) return;
         advance();
       }, settings.autoDelay);
     }
     return () => {
       if (autoAdvanceTimer.current) clearTimeout(autoAdvanceTimer.current);
     };
-  }, [isAuto, showUI, isSkipping, isTypewriterFinished, advance, currentDecision, showBackConfirm, showSettings, showLog, showBugReport, showHelp, settings.autoDelay]);
+  }, [isAuto, isSkipping, isTypewriterFinished, advance, currentDecision, showBackConfirm, showSkipConfirm, showSettings, showLog, showBugReport, showHelp, isBlocking, isCinematic, settings.autoDelay]);
 
   // Clear camera shake and flashes when skipping is active
   useEffect(() => {
@@ -1726,14 +1849,14 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
   // Skip logic
   useEffect(() => {
-    if (isSkipping && !showSettings && !showLog && !showBugReport && !showHelp && !showBackConfirm && !currentDecision) {
+    if (isSkipping && !showSettings && !showLog && !showBugReport && !showHelp && !showBackConfirm && !showSkipConfirm && !currentDecision) {
       const delay = 100 / (settings.skipSpeed || 4);
       const timer = setTimeout(() => {
         advance();
       }, delay);
       return () => clearTimeout(timer);
     }
-  }, [isSkipping, currentIndex, advance, settings.skipSpeed, showSettings, showLog, showBugReport, showHelp, showBackConfirm, currentDecision]);
+  }, [isSkipping, currentIndex, advance, settings.skipSpeed, showSettings, showLog, showBugReport, showHelp, showBackConfirm, showSkipConfirm, currentDecision]);
 
   useEffect(() => {
     if (!started) return;
@@ -1745,7 +1868,14 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       try {
         setLoading(true);
         setError(null);
+        // Новая сцена: лоадер не должен стартовать со 100 % и именем
+        // файла прошлой главы.
+        setPreloadProgress({ loaded: 0, total: 0, currentFile: '' });
+        setPreloadFailures([]);
         clearPreloadedImages();
+        // Хвосты прошлой сцены (отложенное аудио, тряска, effect-таймеры)
+        // не должны догонять новую главу.
+        clearSceneTimers();
         // character.json (1.7 МБ) грузим параллельно со сценарием: иначе
         // первый спрайт ждёт его уже во время сцены.
         warmCharacterData();
@@ -1872,8 +2002,10 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     return () => {
       cancelled = true;
       controller.abort();
+      // Ушли из главы/сменили сцену: фоновые запросы avgfx больше не нужны.
+      cancelStoryFxPrefetch();
     };
-  }, [activeStoryTxt, customScript, translator, lang, started]);
+  }, [activeStoryTxt, customScript, translator, lang, started, clearSceneTimers]);
 
   // Initialize volumes from audioManager
   useEffect(() => {
@@ -1893,16 +2025,16 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     return () => {
       processToken.current = {};
       isProcessing.current = false;
+      pendingAdvanceRef.current = false;
       retryControllerRef.current?.abort();
-      clearAudioTimeouts();
+      // Смена/выход из сцены: гасим и отложенное аудио, и effect-таймеры.
+      clearSceneTimers();
       audioManager.stopAll();
       releasePreloadedMedia();
       CacheService.revokeBlobUrls();
       clearUrlCache();
-      if (shakeTimeoutRef.current) clearTimeout(shakeTimeoutRef.current);
-      if (flashTimeoutRef.current) clearTimeout(flashTimeoutRef.current);
     };
-  }, [clearAudioTimeouts]);
+  }, [clearSceneTimers]);
 
   useEffect(() => {
     if (lines.length > 0 && !loading && isReadyToStart) {
@@ -2037,6 +2169,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
         error={error}
         t={t}
         onBack={() => {
+          clearSceneTimers();
           audioManager.stopAll();
           onBack();
         }}
@@ -2121,6 +2254,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           setStarted(true);
         }}
         onBack={() => {
+          clearSceneTimers();
           audioManager.stopAll();
           onBack();
         }}
@@ -2154,7 +2288,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     processLine(nextIndex);
   };
 
-  const isAnyModalOpen = showSettings || showBackConfirm || showLog || showBugReport || showHelp;
+  const isAnyModalOpen = showSettings || showBackConfirm || showLog || showBugReport || showHelp || showSkipConfirm;
+  modalOpenRef.current = isAnyModalOpen;
   const shouldShake = isShaking && !isAnyModalOpen && (settings.shakeIntensity ?? 1) > 0;
 
   // Камера: масштаб не может быть меньше 1 (иначе по краям чёрная рамка),
@@ -2165,28 +2300,11 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const cameraX = normalizeCoordX(cameraTransform?.x ?? 0, cameraScale);
   const cameraY = normalizeCameraY(cameraTransform?.y ?? 0, cameraScale);
 
-  const renderBgEffect = (effect: {
-    id: string;
-    name: string;
-    layer: number;
-    x?: number;
-    y?: number;
-  }) => (
-    <div
-      key={effect.id}
-      // Эффект всегда выше картинок: у CG-слоя `z-24`, поэтому слой эффекта
-      // стоит на том же уровне и выигрывает по порядку в DOM. Ниже блокера
-      // кадра (`z-25`) и интерфейса.
-      className="pointer-events-none absolute inset-0 z-[24]"
-      style={{
-        transform: `translate(${((effect.x ?? 0) / 1280) * 100}%, ${(-(effect.y ?? 0) / 720) * 100}%)`,
-      }}
-    >
-      <StoryBgEffectLayer
-        effect={{ name: effect.name, layer: effect.layer }}
-      />
-    </div>
-  );
+  // Слои `[bgeffect]`: постоянные слоты, чтобы fade-out успевал проиграться
+  // после `[bgeffect]` без параметров. В корпусе используются слои 1 и 2,
+  // они же разделяют эффекты «за персонажами» и «перед ними».
+  const bgEffectBack = bgEffects.filter((effect) => effect.layer <= 1).slice(-1)[0] ?? null;
+  const bgEffectFront = bgEffects.filter((effect) => effect.layer >= 2).slice(-1)[0] ?? null;
 
   const renderActiveEffect = (effect: StoryActiveEffect) => (
     <motion.div
@@ -2211,7 +2329,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full bg-black overflow-hidden flex items-center justify-center select-none touch-none"
+      className="relative w-full h-full bg-black overflow-hidden flex items-center justify-center select-none"
       onPointerDownCapture={() => audioManager.unlock()}
       onPointerDown={controls.handlePointerDown}
       onPointerMove={controls.handlePointerMove}
@@ -2232,7 +2350,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           duration: shakeConfig ? (1 / Math.max(shakeConfig.vibrato, 1)) * 5 : 0.1,
           repeat: Infinity,
         } : { duration: 0.2 }}
-        className="relative w-full max-w-[177.78dvh] aspect-video bg-black shadow-2xl overflow-hidden @container"
+        className="relative w-full max-w-[177.78dvh] aspect-video bg-black shadow-2xl overflow-hidden touch-none @container"
       >
         <CssTransformBox
           x={cameraX}
@@ -2251,9 +2369,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             bgTween={state.bgTween}
           />
 
-          {bgEffects
-            .filter((effect) => effect.layer <= 1)
-            .map(renderBgEffect)}
+          <StoryBgEffectSlot effect={bgEffectBack} />
 
           {activeEffects
             .filter((effect) => effect.layer <= 2)
@@ -2263,9 +2379,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             characterSlots={characterSlots}
           />
 
-          {bgEffects
-            .filter((effect) => effect.layer >= 2)
-            .map(renderBgEffect)}
+          <StoryBgEffectSlot effect={bgEffectFront} />
 
           {activeEffects
             .filter((effect) => effect.layer === 3)
@@ -2483,6 +2597,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       <BackConfirmation
         show={showBackConfirm}
         onConfirm={() => {
+          clearSceneTimers();
           audioManager.stopAll();
           onBack();
         }}
@@ -2499,6 +2614,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
         onConfirm={() => {
           setShowSkipConfirm(false);
           // «Пропустить историю» = выйти из сцены в список глав.
+          clearSceneTimers();
           audioManager.stopAll();
           onBack();
         }}

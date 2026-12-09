@@ -105,7 +105,10 @@ export const LogModal: React.FC<LogModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="absolute inset-0 z-[100] bg-black flex flex-col"
+          className="absolute inset-0 z-[100] bg-black flex flex-col touch-auto overscroll-contain"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.history || 'History'}
           onPointerDown={(e) => e.stopPropagation()}
           onPointerUp={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
@@ -138,7 +141,7 @@ export const LogModal: React.FC<LogModalProps> = ({
           <div 
             ref={scrollContainerRef}
             onScroll={handleScroll}
-            className="flex-grow overflow-y-auto scrollbar-none px-4 portrait:px-4 landscape:px-6 pb-28 relative"
+            className="flex-grow overflow-y-auto site-scrollbar select-text px-4 portrait:px-4 landscape:px-6 pb-28 relative touch-pan-y overscroll-contain"
           >
             <div className="max-w-5xl mx-auto space-y-6 portrait:space-y-4 pt-6 portrait:pt-4 landscape:pt-8 md:pt-8">
               {/* Incremental render: load older records */}
@@ -161,6 +164,11 @@ export const LogModal: React.FC<LogModalProps> = ({
                 </div>
               ) : (
                 visibleLog.map((item, idx) => {
+                  // Абсолютный индекс в `displayedLog`: видимая часть — это хвост
+                  // журнала, поэтому индекс внутри хвоста сдвигаем на отброшенную
+                  // голову. Reducer обрезает историю именно по этому индексу.
+                  const absoluteIdx = displayedLog.length - visibleLog.length + idx;
+
                   // If viewing full script, try to find a history match to allow jumping back
                   const historyMatch = showFull 
                     ? history.find(h => h.lineIndex === item.lineIndex)
@@ -168,15 +176,16 @@ export const LogModal: React.FC<LogModalProps> = ({
                   
                   const canJump = !!historyMatch && 'stateSnapshot' in historyMatch && typeof (historyMatch as any).stateSnapshot === 'string';
                   
+                  // Для полного скрипта `historyIdx` — индекс в истории, иначе — абсолютный.
                   const historyIdx = showFull
                     ? history.findIndex(h => h.lineIndex === item.lineIndex)
-                    : idx;
-                  
+                    : absoluteIdx;
+
                   const segments = parseTags(item.text);
 
                   return (
                     <div 
-                      key={idx} 
+                      key={absoluteIdx} 
                       className="flex flex-col portrait:flex-col landscape:flex-row md:flex-row items-start gap-1 portrait:gap-0.5 landscape:gap-12 md:gap-12 group relative border-b border-white/5 portrait:border-b portrait:border-white/5 pb-2.5 portrait:pb-2.5 landscape:pb-0 md:pb-0 landscape:border-b-0 md:border-b-0 last:border-b-0"
                     >
                       {/* Speaker Name */}

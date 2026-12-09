@@ -17,10 +17,18 @@ export function CharacterCutinLayer({ characterCutin }: CharacterCutinLayerProps
   const refWidth = 1920;
   const panelWidthPercent = characterCutin?.line.width ? (characterCutin.line.width / refWidth) * 100 : 125;
 
-  // Calculate offset relative to reference width for consistent scaling
-  // Default offset is -300px on a 1920 screen (approx -15.6%)
-  const offsetXPercent = characterCutin?.line.offsetx !== undefined ? (characterCutin.line.offsetx / refWidth) * 100 : -30;
+  // Calculate offset relative to reference width for consistent scaling.
+  // Дефолт — -300px на 1920 (≈ -15.6%), как в игре: панель кат-ина стоит почти
+  // по центру. Раньше здесь лежало -30, и оно трактовалось как -30% (уехало влево).
+  const offsetXPercent = characterCutin?.line.offsetx !== undefined
+    ? (characterCutin.line.offsetx / refWidth) * 100
+    : (-300 / refWidth) * 100;
   const leftPositionPercent = 50 + offsetXPercent;
+
+  // `fadestyle="horiz_expand_center"` (19 кат-инов, из них 2 в CharacterCutin):
+  // панель раскрывается из центра по горизонтали. Режем clip-path'ом, а не
+  // scaleX — иначе сплющился бы сам портрет внутри панели.
+  const expandFromCenter = characterCutin?.line.fadestyle === 'horiz_expand_center';
 
   const [natural, setNatural] = React.useState<{ w: number; h: number } | null>(null);
   const [faceLoaded, setFaceLoaded] = React.useState(false);
@@ -45,11 +53,20 @@ export function CharacterCutinLayer({ characterCutin }: CharacterCutinLayerProps
         {characterCutin && (
           <motion.div
             key={characterCutin.line.assetName || 'cutin'}
-            initial={{ opacity: 0, x: '-50%' }}
-            animate={{ opacity: 1, x: '-50%' }}
+            initial={
+              expandFromCenter
+                ? { opacity: 0, x: '-50%', clipPath: 'inset(0% 50% 0% 50%)' }
+                : { opacity: 0, x: '-50%' }
+            }
+            animate={
+              expandFromCenter
+                ? { opacity: 1, x: '-50%', clipPath: 'inset(0% 0% 0% 0%)' }
+                : { opacity: 1, x: '-50%' }
+            }
             exit={{ 
               opacity: 0, 
               x: '-50%', 
+              ...(expandFromCenter ? { clipPath: 'inset(0% 50% 0% 50%)' } : {}),
               transition: { duration: characterCutin.line.duration !== undefined ? characterCutin.line.duration : 0.3 } 
             }}
             transition={{ duration: characterCutin.line.duration !== undefined ? characterCutin.line.duration : 0.3, ease: 'easeOut' }}

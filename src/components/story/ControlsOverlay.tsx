@@ -74,15 +74,24 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
         >
           <div className="w-full h-1 sm:h-1.5 bg-white/[0.04] relative overflow-hidden">
             <div
-              className="h-full bg-white/20 transition-all duration-300 ease-out"
-              style={{ width: `${progressPercent}%` }}
+              className="h-full w-full origin-left bg-white/20 transition-transform duration-300 ease-out"
+              style={{ transform: `scaleX(${Math.max(0, Math.min(1, progressPercent / 100))})` }}
             />
           </div>
         </div>
       )}
 
+      {/* Безопасные зоны: в landscape кнопки не уходят под cutout */}
+      <div
+        className="absolute top-0 left-0 right-0 z-40 pointer-events-none"
+        style={{
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingLeft: 'env(safe-area-inset-left, 0px)',
+          paddingRight: 'env(safe-area-inset-right, 0px)',
+        }}
+      >
       <div className={cn(
-        "absolute top-0 left-0 right-0 px-2 py-1.5 sm:px-4 sm:py-3 md:px-8 md:py-6 flex justify-between items-start z-40 transition-opacity duration-300",
+        "px-2 py-1.5 sm:px-4 sm:py-3 md:px-8 md:py-6 flex justify-between items-start transition-opacity duration-300",
         (showUI && !forceHideUI) ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
       )}
       onMouseDown={(e) => e.stopPropagation()}
@@ -178,18 +187,25 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
             </span>
           </button>
           <button 
+            type="button"
             onPointerDown={(e) => e.stopPropagation()}
             onPointerUp={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
             onTouchEnd={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); onToggleSkip(); }}
+            aria-pressed={isSkipping}
             className={cn(
-              "font-bold text-[11px] sm:text-sm md:text-base tracking-[0.08em] sm:tracking-[0.15em] text-white/60 hover:text-white transition-all drop-shadow-lg p-1 sm:p-1.5 md:p-2"
+              "font-bold text-[11px] sm:text-sm md:text-base tracking-[0.08em] sm:tracking-[0.15em] transition-all drop-shadow-lg p-1 sm:p-1.5 md:p-2 rounded-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60",
+              isSkipping ? "text-white bg-white/10" : "text-white/60 hover:text-white"
             )}
           >
-            {isRu ? 'ПРОПУСК' : 'SKIP'}
+            {isRu ? 'ПРОПУСК' : 'SKIP'}{' '}
+            <span className="text-[7px] sm:text-[9px] md:text-[11px] opacity-60">
+              {isSkipping ? (isRu ? 'ВКЛ' : 'ON') : isRu ? 'ВЫКЛ' : 'OFF'}
+            </span>
           </button>
         </div>
+      </div>
       </div>
     </div>
   );

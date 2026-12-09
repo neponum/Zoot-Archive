@@ -7,12 +7,16 @@ interface StoryControlsProps {
   isHoldingSkip: boolean;
   currentDecision: any;
   showBackConfirm: boolean;
+  /** Диалог «Пропустить историю?» — как и прочие модалки, глушит hotkeys. */
+  showSkipConfirm?: boolean;
   showSettings: boolean;
   showLog: boolean;
   showBugReport?: boolean;
   showHelp?: boolean;
   showUI: boolean;
   isTypewriterFinished: boolean;
+  /** Готовность сцены: до старта hotkeys не перехватываются вовсе. */
+  enabled?: boolean;
   setShowUI: (show: boolean) => void;
   advance: () => void;
   setIsSkipping: (skipping: boolean) => void;
@@ -33,12 +37,14 @@ export const useStoryControls = ({
   isHoldingSkip,
   currentDecision,
   showBackConfirm,
+  showSkipConfirm,
   showSettings,
   showLog,
   showBugReport,
   showHelp,
   showUI,
   isTypewriterFinished,
+  enabled = true,
   setShowUI,
   advance,
   setIsSkipping,
@@ -68,7 +74,7 @@ export const useStoryControls = ({
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (currentDecision || showBackConfirm || showSettings || showLog || showBugReport || showHelp) return;
+    if (currentDecision || showBackConfirm || showSkipConfirm || showSettings || showLog || showBugReport || showHelp) return;
     
     // Ignore clicks on UI elements
     const target = e.target as HTMLElement;
@@ -88,7 +94,7 @@ export const useStoryControls = ({
       setIsSkipping(true);
       setIsAuto(false);
     }, 400); // 400ms is standard and comfortable
-  }, [currentDecision, showBackConfirm, showSettings, showLog, showBugReport, showHelp, setIsHoldingSkip, setIsSkipping, setIsAuto]);
+  }, [currentDecision, showBackConfirm, showSkipConfirm, showSettings, showLog, showBugReport, showHelp, setIsHoldingSkip, setIsSkipping, setIsAuto]);
 
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
     if (pointerDownTime.current === 0) return;
@@ -122,7 +128,7 @@ export const useStoryControls = ({
       return;
     }
 
-    if (showBackConfirm || currentDecision || showSettings || showLog || showBugReport || showHelp) {
+    if (showBackConfirm || currentDecision || showSkipConfirm || showSettings || showLog || showBugReport || showHelp) {
       pointerDownTime.current = 0;
       return;
     }
@@ -151,7 +157,7 @@ export const useStoryControls = ({
       }
       advance();
     }
-  }, [showBackConfirm, currentDecision, showSettings, showLog, showBugReport, showHelp, showUI, advance, setShowUI, isHoldingSkip, setIsHoldingSkip, setIsSkipping]);
+  }, [showBackConfirm, currentDecision, showSkipConfirm, showSettings, showLog, showBugReport, showHelp, showUI, advance, setShowUI, isHoldingSkip, setIsHoldingSkip, setIsSkipping]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -161,21 +167,24 @@ export const useStoryControls = ({
         return;
       }
 
-      // Handle Escape for modals
+      // Handle Escape for modals: сначала закрываем «Пропустить историю?»,
+      // иначе Esc открывал поверх неё ещё и «Назад».
       if (e.code === 'Escape') {
         e.preventDefault();
-        if (showSettings || showLog || showBugReport || showHelp) {
+        if (showSkipConfirm || showSettings || showLog || showBugReport || showHelp || showBackConfirm) {
           onCloseModal?.();
-        } else if (showBackConfirm) {
-          onCloseModal?.();
-        } else {
+        } else if (enabled) {
+          // До готовности сцены Esc не открывает невидимый диалог «Назад».
           onOpenBackConfirm?.();
         }
         return;
       }
 
+      // Сцена ещё грузится: играбельные hotkeys не должны уводить из главы.
+      if (!enabled) return;
+
       // Modals active: block gameplay hotkeys
-      if (showBackConfirm || currentDecision || showSettings || showLog || showBugReport || showHelp) return;
+      if (showBackConfirm || currentDecision || showSkipConfirm || showSettings || showLog || showBugReport || showHelp) return;
       
       // Advance hotkeys: Space, Enter, ArrowRight, ArrowDown
       if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowRight' || e.code === 'ArrowDown') {
@@ -220,8 +229,10 @@ export const useStoryControls = ({
         return;
       }
 
-      // Fast Skip Hold: ControlLeft, ControlRight, Tab
-      if ((e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'Tab') && !isHoldingSkip) {
+      // Fast Skip Hold: ControlLeft, ControlRight. Tab раньше тоже включал
+      // skip с preventDefault — из-за этого нельзя было дойти до кнопок
+      // клавиатурой. Оставляем только осознанное удержание Ctrl.
+      if ((e.code === 'ControlLeft' || e.code === 'ControlRight') && !e.metaKey && !e.altKey && !isHoldingSkip) {
         e.preventDefault();
         setIsHoldingSkip(true);
         setIsSkipping(true);
@@ -230,21 +241,42 @@ export const useStoryControls = ({
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'Tab') {
+      if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
         setIsHoldingSkip(false);
         setIsSkipping(false);
       }
     };
 
+    // Ушли со вкладки/окна (alt-tab, переключение приложения) — keyup может
+    // не прийти вовсе. Снимаем удержание и skip, чтобы глава не долистывалась
+    // в фоне.
+    const releaseHold = () => {
+      if (longPressTimer.current) {
+        clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
+      }
+      pointerDownTime.current = 0;
+      setIsHoldingSkip(false);
+      setIsSkipping(false);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') releaseHold();
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', releaseHold);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', releaseHold);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [
     advance, 
     showBackConfirm, 
+    showSkipConfirm,
     currentDecision, 
     showSettings, 
     showLog, 
@@ -252,6 +284,7 @@ export const useStoryControls = ({
     showHelp,
     showUI, 
     isAuto, 
+    enabled,
     isHoldingSkip, 
     setIsHoldingSkip, 
     setIsSkipping, 

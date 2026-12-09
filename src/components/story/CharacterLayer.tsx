@@ -38,6 +38,16 @@ const CharacterSlotItem: React.FC<{ slot: string; data: CharacterSlot; character
 
   const [faceIsFullBody, setFaceIsFullBody] = useState(false);
 
+  // При смене костюма (`data.url`) контейнер `h-full w-fit` на кадр
+  // схлопывается в 0 ширины (новый <img> ещё не загружен), и спрайт прыгает
+  // влево. Держим последний загруженный кадр невидимым держателем ширины,
+  // пока новый не встанет в размер.
+  const [widthHolderUrl, setWidthHolderUrl] = useState<string | null>(data.url);
+
+  useEffect(() => {
+    if (!data.url) setWidthHolderUrl(null);
+  }, [data.url]);
+
   // Sync face loaded and naturalSize states when URL or size changes
   useEffect(() => {
     if (data.url) {
@@ -113,6 +123,10 @@ const CharacterSlotItem: React.FC<{ slot: string; data: CharacterSlot; character
   // Arknights default character transition duration
   const duration = data.animation?.duration !== undefined ? data.animation.duration : 0.25;
   const transition: any = { duration, ease: "easeOut" };
+  // TODO(skip-ghosts): при `duration === 0` (skip) вход мгновенный, но exit
+  // ниже при отсутствии animation остаётся 0.2 с — поверх следующей сцены
+  // на доли секунды висят «призраки». Флаг isSkipping живёт в StoryViewer
+  // (другой файл волны), поэтому здесь он недоступен без смены пропсов.
 
   if (data.animation) {
     const parsePos = (pos: string) => {
@@ -184,68 +198,88 @@ const CharacterSlotItem: React.FC<{ slot: string; data: CharacterSlot; character
       className="absolute flex flex-col items-center justify-end"
     >
       <div className="relative h-full w-fit">
-        <img 
-          key={data.url}
-          ref={handleBodyRef}
-          src={data.url!} 
-          alt={`Character ${slot}`} 
-          className="h-full w-auto max-w-none object-contain drop-shadow-[0_0_20px_rgba(0,0,0,0.3)] pointer-events-none select-none"
-          referrerPolicy="no-referrer"
-          draggable="false"
-          loading="eager"
-          decoding="async"
-          onError={(e) => {
-            if (!handleImageFallback(e, data.url || '')) {
-              e.currentTarget.style.opacity = '0';
-            }
-          }}
-          onLoad={(e) => {
-            e.currentTarget.style.display = 'block';
-            const w = e.currentTarget.naturalWidth;
-            const h = e.currentTarget.naturalHeight;
-            if (data.url && w && h) recordLoadedImage(data.url, w, h);
-            setNaturalSize({ w, h });
-          }}
-
-        />
-        {/* Render face expression overlay with precise positioning relative to the body image */}
-        {showFaceOverlay && data.faceUrl && data.faceRect && naturalSize && (
-          <img 
-            ref={handleFaceRef}
-            src={data.faceUrl} 
-            alt="" 
+        {/* Невидимый держатель ширины: старый кадр остаётся в потоке, пока
+            не загрузится новый — контейнер не схлопывается в 0. */}
+        {widthHolderUrl && widthHolderUrl !== data.url && (
+          <img
+            src={widthHolderUrl}
+            alt=""
+            aria-hidden="true"
+            className="h-full w-auto max-w-none object-contain opacity-0 pointer-events-none select-none"
+            referrerPolicy="no-referrer"
+            draggable="false"
             decoding="async"
-            onError={(e) => {
-              if (!handleImageFallback(e, data.faceUrl || '')) {
-                e.currentTarget.style.opacity = '0';
-              }
-            }}
-            className="absolute max-w-none pointer-events-none select-none transition-opacity duration-150"
-            style={{
-              // We use percentages relative to the body image's ACTUAL pixel dimensions (naturalSize)
-              // This ensures the face is perfectly aligned even if the asset has padding or different resolution
-              left: `${(data.faceRect.x / naturalSize.w) * 100}%`,
-              top: `${(data.faceRect.y / naturalSize.h) * 100}%`,
-              width: `${(data.faceRect.w / naturalSize.w) * 100}%`,
-              height: `${(data.faceRect.h / naturalSize.h) * 100}%`,
-            }}
+          />
+        )}
+        <div className={
+          widthHolderUrl && widthHolderUrl !== data.url
+            ? "absolute bottom-0 left-1/2 h-full w-fit -translate-x-1/2"
+            : "relative h-full w-fit"
+        }>
+          <img 
+            key={data.url}
+            ref={handleBodyRef}
+            src={data.url!} 
+            alt={`Character ${slot}`} 
+            className="h-full w-auto max-w-none object-contain drop-shadow-[0_0_20px_rgba(0,0,0,0.3)] pointer-events-none select-none"
             referrerPolicy="no-referrer"
             draggable="false"
             loading="eager"
+            decoding="async"
+            onError={(e) => {
+              if (!handleImageFallback(e, data.url || '')) {
+                e.currentTarget.style.opacity = '0';
+              }
+            }}
             onLoad={(e) => {
               e.currentTarget.style.display = 'block';
-              if (data.faceUrl) recordLoadedImage(data.faceUrl);
               const w = e.currentTarget.naturalWidth;
               const h = e.currentTarget.naturalHeight;
-              if (naturalSize && w >= naturalSize.w * 0.9 && h >= naturalSize.h * 0.9) {
-                setFaceIsFullBody(true);
-              } else {
-                setFaceIsFullBody(false);
-              }
+              if (data.url && w && h) recordLoadedImage(data.url, w, h);
+              setNaturalSize({ w, h });
+              if (data.url) setWidthHolderUrl(data.url);
             }}
 
           />
-        )}
+          {/* Render face expression overlay with precise positioning relative to the body image */}
+          {showFaceOverlay && data.faceUrl && data.faceRect && naturalSize && (
+            <img 
+              ref={handleFaceRef}
+              src={data.faceUrl} 
+              alt="" 
+              decoding="async"
+              onError={(e) => {
+                if (!handleImageFallback(e, data.faceUrl || '')) {
+                  e.currentTarget.style.opacity = '0';
+                }
+              }}
+              className="absolute max-w-none pointer-events-none select-none transition-opacity duration-150"
+              style={{
+                // We use percentages relative to the body image's ACTUAL pixel dimensions (naturalSize)
+                // This ensures the face is perfectly aligned even if the asset has padding or different resolution
+                left: `${(data.faceRect.x / naturalSize.w) * 100}%`,
+                top: `${(data.faceRect.y / naturalSize.h) * 100}%`,
+                width: `${(data.faceRect.w / naturalSize.w) * 100}%`,
+                height: `${(data.faceRect.h / naturalSize.h) * 100}%`,
+              }}
+              referrerPolicy="no-referrer"
+              draggable="false"
+              loading="eager"
+              onLoad={(e) => {
+                e.currentTarget.style.display = 'block';
+                if (data.faceUrl) recordLoadedImage(data.faceUrl);
+                const w = e.currentTarget.naturalWidth;
+                const h = e.currentTarget.naturalHeight;
+                if (naturalSize && w >= naturalSize.w * 0.9 && h >= naturalSize.h * 0.9) {
+                  setFaceIsFullBody(true);
+                } else {
+                  setFaceIsFullBody(false);
+                }
+              }}
+
+            />
+          )}
+        </div>
       </div>
     </motion.div>
   );

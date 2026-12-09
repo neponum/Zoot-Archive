@@ -31,6 +31,10 @@ export interface StoryBgEffect {
   layer: number;
   x?: number;
   y?: number;
+  /** Время фейда появления/исчезновения, сек (`fadetime`). */
+  duration?: number;
+  /** Кривая фейда (`fadetype`). */
+  fadeType?: string;
 }
 
 export interface StoryActiveEffect {
@@ -42,6 +46,12 @@ export interface StoryActiveEffect {
   xto?: number;
   yto?: number;
   moveTime?: number;
+  /** Время жизни эффекта, сек (`fadetime`/`duration`/`time`). */
+  duration?: number;
+  /** Кривая фейда (`fadetype`). */
+  fadeType?: string;
+  /** Ключ эффекта: `[finisheffect(key=…)]` матчится по нему. */
+  key?: string;
 }
 
 export interface StoryState {
@@ -115,9 +125,9 @@ export type StoryAction =
   | { type: 'SET_SHAKE'; payload: { isShaking: boolean; config?: { x: number; y: number; vibrato: number } | null; duration?: number } }
   | { type: 'SET_FLASH'; payload: { active: boolean, duration: number } }
   | { type: 'SET_CAMERA_EFFECT'; payload: { effect: string; duration: number; amount: number } | null }
-  | { type: 'SET_BG_EFFECT'; payload: StoryBgEffect | null }
+  | { type: 'SET_BG_EFFECT'; payload: { effect: StoryBgEffect | null; clearLayer?: number } | StoryBgEffect | null }
   | { type: 'ADD_EFFECT'; payload: StoryActiveEffect }
-  | { type: 'REMOVE_EFFECT'; payload: string }
+  | { type: 'REMOVE_EFFECT'; payload: string | { key?: string; name?: string } }
   | { type: 'CLEAR_EFFECTS' }
   | { type: 'SET_CAMERA_TRANSFORM'; payload: { x?: number; y?: number; scale?: number; duration?: number; ease?: string } | null }
   | { type: 'SET_BLOCKER'; payload: { a: number; r: number; g: number; b: number; duration: number; initr?: number; initg?: number; initb?: number; inita?: number; ease?: string; tweenId?: string; curtain?: { from: number; to: number; direction: number; grad?: boolean } } | null }
@@ -441,13 +451,30 @@ export function storyReducer(state: StoryState, action: StoryAction): StoryState
     case 'SET_CAMERA_EFFECT':
       return { ...state, cameraEffect: action.payload };
     case 'SET_BG_EFFECT': {
-      if (!action.payload) return { ...state, bgEffects: [] };
-      const next = action.payload;
+      // Новый контракт — `{ effect, clearLayer }`. Старый прямой объект/null
+      // оставлен для совместимости на время параллельных правок.
+      const raw = action.payload as any;
+      const hasWrapper = raw !== null && typeof raw === 'object' && 'effect' in raw;
+      const effect: StoryBgEffect | null = hasWrapper ? raw.effect : raw;
+      const clearLayer: number | undefined = hasWrapper ? raw.clearLayer : undefined;
+
+      if (!effect) {
+        // null + layer — снять только этот слой; null без layer — все.
+        if (clearLayer !== undefined) {
+          return {
+            ...state,
+            bgEffects: state.bgEffects.filter((item) => item.layer !== clearLayer),
+          };
+        }
+        return { ...state, bgEffects: [] };
+      }
+
+      // Непустой эффект заменяет только свой слой, остальные слои живут.
       return {
         ...state,
         bgEffects: [
-          ...state.bgEffects.filter((effect) => effect.layer !== next.layer),
-          next,
+          ...state.bgEffects.filter((item) => item.layer !== effect.layer),
+          effect,
         ],
       };
     }
@@ -462,12 +489,40 @@ export function storyReducer(state: StoryState, action: StoryAction): StoryState
       };
     }
     case 'REMOVE_EFFECT': {
-      const key = action.payload.toLowerCase();
+      // Строкой A передаёт имя префаба (иногда это уже `key` из
+      // `[finisheffect]`), объектом — явные `key`/`name`.
+      const payload = action.payload;
+      const normalize = (value: string) => value.replace(/^\$/, '').toLowerCase();
+
+      if (typeof payload === 'string') {
+        const key = normalize(payload);
+        return {
+          ...state,
+          activeEffects: state.activeEffects.filter(
+            (effect) =>
+              normalize(effect.name) !== key &&
+              (!effect.key || normalize(effect.key) !== key)
+          ),
+        };
+      }
+
+      const name = payload.name ? normalize(payload.name) : undefined;
+      const effectKey = payload.key ? normalize(payload.key) : undefined;
       return {
         ...state,
-        activeEffects: state.activeEffects.filter(
-          (effect) => effect.name.toLowerCase() !== key
-        ),
+        activeEffects: state.activeEffects.filter((effect) => {
+          // `key` матчим и как ключ, и как имя: у `[finisheffect]` имя
+          // префаба в старых данных совпадает с ключом.
+          if (
+            effectKey &&
+            (normalize(effect.name) === effectKey ||
+              (effect.key !== undefined && normalize(effect.key) === effectKey))
+          ) {
+            return false;
+          }
+          if (name && normalize(effect.name) === name) return false;
+          return true;
+        }),
       };
     }
     case 'CLEAR_EFFECTS':

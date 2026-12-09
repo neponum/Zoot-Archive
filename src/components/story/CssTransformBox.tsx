@@ -1,13 +1,76 @@
 import React from 'react';
 
+// Unity/DOTween-имена `ease` → CSS-кривые. CSS умеет только cubic-bezier,
+// поэтому это стандартные аппроксимации, а не точные формулы из DOTween.
+const UNITY_EASE_CSS: Record<string, string> = {
+  linear: 'linear',
+  insine: 'cubic-bezier(0.47, 0, 0.745, 0.715)',
+  outsine: 'cubic-bezier(0.39, 0.575, 0.565, 1)',
+  inoutsine: 'cubic-bezier(0.445, 0.05, 0.55, 0.95)',
+  inquad: 'cubic-bezier(0.55, 0.085, 0.68, 0.53)',
+  outquad: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)',
+  inoutquad: 'cubic-bezier(0.455, 0.03, 0.515, 0.955)',
+  incubic: 'cubic-bezier(0.55, 0.055, 0.675, 0.19)',
+  outcubic: 'cubic-bezier(0.215, 0.61, 0.355, 1)',
+  inoutcubic: 'cubic-bezier(0.645, 0.045, 0.355, 1)',
+  inquart: 'cubic-bezier(0.895, 0.03, 0.685, 0.22)',
+  outquart: 'cubic-bezier(0.165, 0.84, 0.44, 1)',
+  inoutquart: 'cubic-bezier(0.77, 0, 0.175, 1)',
+  inquint: 'cubic-bezier(0.755, 0.05, 0.855, 0.06)',
+  outquint: 'cubic-bezier(0.23, 1, 0.32, 1)',
+  inoutquint: 'cubic-bezier(0.86, 0, 0.07, 1)',
+  inexpo: 'cubic-bezier(0.95, 0.05, 0.795, 0.035)',
+  outexpo: 'cubic-bezier(0.19, 1, 0.22, 1)',
+  inoutexpo: 'cubic-bezier(1, 0, 0, 1)',
+  incirc: 'cubic-bezier(0.6, 0.04, 0.98, 0.335)',
+  outcirc: 'cubic-bezier(0.075, 0.82, 0.165, 1)',
+  inoutcirc: 'cubic-bezier(0.785, 0.135, 0.15, 0.86)',
+  inback: 'cubic-bezier(0.6, -0.28, 0.735, 0.045)',
+  outback: 'cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+  inoutback: 'cubic-bezier(0.68, -0.55, 0.265, 1.55)',
+  // Отскок в одной cubic-bezier не выразить — ближайшее «упругое» затухание.
+  inbounce: 'cubic-bezier(0.6, -0.28, 0.735, 0.045)',
+  outbounce: 'cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+  inoutbounce: 'cubic-bezier(0.68, -0.55, 0.265, 1.55)',
+  flash: 'cubic-bezier(0.445, 0.05, 0.55, 0.95)',
+  inflash: 'cubic-bezier(0.55, 0.055, 0.675, 0.19)',
+  outflash: 'cubic-bezier(0.215, 0.61, 0.355, 1)',
+  inoutflash: 'cubic-bezier(0.645, 0.045, 0.355, 1)',
+};
+
+// В скриптах `ease` иногда числовой (enum DOTween.Ease): "6" → OutQuad и т.п.
+const DOTWEEN_EASE_BY_INDEX: string[] = [
+  '', 'linear', 'insine', 'outsine', 'inoutsine', 'inquad', 'outquad', 'inoutquad',
+  'incubic', 'outcubic', 'inoutcubic', 'inquart', 'outquart', 'inoutquart',
+  'inquint', 'outquint', 'inoutquint', 'inexpo', 'outexpo', 'inoutexpo',
+  'incirc', 'outcirc', 'inoutcirc', 'inback', 'outback', 'inoutback',
+  'inbounce', 'outbounce', 'inoutbounce', 'flash', 'inflash', 'outflash', 'inoutflash',
+];
+
+const DEFAULT_CSS_EASE = 'cubic-bezier(0.25, 0.1, 0.25, 1)';
+
 export function getCssEase(ease?: string): string {
-  if (!ease) return 'cubic-bezier(0.25, 0.1, 0.25, 1)';
-  const e = ease.toLowerCase();
-  if (e.includes('linear')) return 'linear';
-  if (e.includes('easeinout') || e.includes('ease-in-out')) return 'cubic-bezier(0.42, 0, 0.58, 1)';
-  if (e.includes('easein') || e.includes('ease-in')) return 'cubic-bezier(0.42, 0, 1, 1)';
-  if (e.includes('easeout') || e.includes('ease-out')) return 'cubic-bezier(0, 0, 0.58, 1)';
-  return 'cubic-bezier(0.25, 0.1, 0.25, 1)';
+  if (ease === undefined || ease === null) return DEFAULT_CSS_EASE;
+  const raw = String(ease).trim().toLowerCase();
+  if (!raw) return DEFAULT_CSS_EASE;
+
+  // Числовой enum DOTween: "6" → OutQuad, "1" → Linear.
+  if (/^[+-]?\d+(\.\d+)?$/.test(raw)) {
+    const name = DOTWEEN_EASE_BY_INDEX[Math.round(Number(raw))];
+    return (name && UNITY_EASE_CSS[name]) || DEFAULT_CSS_EASE;
+  }
+
+  // Unity-имена: "OutQuad", "InOutCubic", "InOutQuint", "OutCirc"…
+  const key = raw.replace(/[\s_-]/g, '');
+  const tableHit = UNITY_EASE_CSS[key];
+  if (tableHit) return tableHit;
+
+  // Старые CSS-имена и их варианты (easeIn / ease-out / easeInOut / linear).
+  if (key.includes('linear')) return 'linear';
+  if (key.includes('easeinout')) return 'cubic-bezier(0.42, 0, 0.58, 1)';
+  if (key.includes('easein')) return 'cubic-bezier(0.42, 0, 1, 1)';
+  if (key.includes('easeout')) return 'cubic-bezier(0, 0, 0.58, 1)';
+  return DEFAULT_CSS_EASE;
 }
 
 export interface CssTransformBoxProps {

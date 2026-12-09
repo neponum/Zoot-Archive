@@ -16,6 +16,35 @@ interface TypewriterProps {
   onComplete?: () => void;
 }
 
+/**
+ * Дополнительная пауза после знака: запятая/тире — короткая, конец фразы —
+ * длинная. Возвращает множитель к базовому интервалу на символ.
+ */
+const punctuationFactor = (ch: string): number => {
+  switch (ch) {
+    case '.':
+    case '!':
+    case '?':
+    case '…':
+    case '。':
+    case '！':
+    case '？':
+      return 3;
+    case ',':
+    case ';':
+    case ':':
+    case '—':
+    case '–':
+    case '，':
+    case '；':
+    case '：':
+    case '、':
+      return 1.6;
+    default:
+      return 1;
+  }
+};
+
 export const Typewriter: React.FC<TypewriterProps> = ({
   text,
   speed = 30,
@@ -34,15 +63,21 @@ export const Typewriter: React.FC<TypewriterProps> = ({
   const effectiveOnFinished = onFinished || onComplete;
 
   const segments = useMemo(() => parseTags(text), [text]);
-  const totalVisibleLength = useMemo(() => 
-    segments.reduce((acc, seg) => acc + seg.text.length, 0), 
+  // Считаем по code points: эмодзи и суррогатные пары не должны разрезаться
+  // пополам (старый slice по UTF-16 показывал половину символа).
+  const segmentChars = useMemo(
+    () => segments.map((seg) => Array.from(seg.text)),
     [segments]
+  );
+  const totalVisibleLength = useMemo(
+    () => segmentChars.reduce((acc, chars) => acc + chars.length, 0),
+    [segmentChars]
   );
 
   const [visibleChars, setVisibleChars] = useState(0);
   const finishedCalledRef = useRef<string | null>(null);
   const currentCharsRef = useRef(0);
-  
+
   const handleFinished = () => {
     if (finishedCalledRef.current !== text) {
       finishedCalledRef.current = text;
@@ -51,7 +86,7 @@ export const Typewriter: React.FC<TypewriterProps> = ({
   };
 
   useEffect(() => {
-    if (effectiveSkip) {
+    if (effectiveSkip || effectiveSpeed <= 0) {
       setVisibleChars(totalVisibleLength);
       currentCharsRef.current = totalVisibleLength;
       handleFinished();
@@ -75,36 +110,66 @@ export const Typewriter: React.FC<TypewriterProps> = ({
         finishedCalledRef.current = null;
       }
     }
-    
+
     if (totalVisibleLength === 0) {
       handleFinished();
       return;
     }
 
-    const interval = setInterval(() => {
-      if (paused) return;
-      
-      currentCharsRef.current++;
+    // Плоский список code points для расчёта пауз по последнему символу.
+    const allChars = segmentChars.flat();
+    const baseDelay = Math.max(1, effectiveSpeed);
+    const now = () =>
+      typeof performance !== 'undefined' && typeof performance.now === 'function'
+        ? performance.now()
+        : Date.now();
+    const raf =
+      typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame
+        : (cb: FrameRequestCallback) => setTimeout(() => cb(now()), 16) as unknown as number;
+    const cancel =
+      typeof cancelAnimationFrame === 'function'
+        ? cancelAnimationFrame
+        : (id: number) => { clearTimeout(id); };
+
+    let rafId = 0;
+    let nextCharAt = now() + baseDelay;
+
+    const tick = (ts: number) => {
+      // За один кадр добавляем не больше пачки символов, чтобы вкладка,
+      // вернувшаяся из фона, не выплюнула всю реплику мгновенно.
+      let guard = 0;
+      while (ts >= nextCharAt && currentCharsRef.current < totalVisibleLength && guard < 64) {
+        const ch = allChars[currentCharsRef.current] || '';
+        currentCharsRef.current++;
+        guard++;
+        nextCharAt += baseDelay * punctuationFactor(ch);
+      }
+
       if (currentCharsRef.current >= totalVisibleLength) {
         setVisibleChars(totalVisibleLength);
-        clearInterval(interval);
         handleFinished();
-      } else {
-        setVisibleChars(currentCharsRef.current);
+        return;
       }
-    }, effectiveSpeed);
 
-    return () => clearInterval(interval);
-  }, [text, effectiveSpeed, totalVisibleLength, effectiveSkip, paused]);
+      setVisibleChars(currentCharsRef.current);
+      rafId = raf(tick);
+    };
+
+    rafId = raf(tick);
+
+    return () => cancel(rafId);
+  }, [text, effectiveSpeed, totalVisibleLength, effectiveSkip, paused, segmentChars]);
 
   const renderSegments = () => {
     let charsLeft = visibleChars;
-    return segments.map((seg, idx) => {
+    return segmentChars.map((chars, idx) => {
       if (charsLeft <= 0) return null;
-      
-      const textToShow = seg.text.slice(0, charsLeft);
-      charsLeft -= seg.text.length;
-      
+
+      const textToShow = chars.slice(0, charsLeft).join('');
+      charsLeft -= chars.length;
+      const seg = segments[idx];
+
       return (
         <span 
           key={idx} 

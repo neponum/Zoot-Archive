@@ -141,6 +141,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       fontFamily: 'sans-serif',
       nickname: '',
       shakeIntensity: 1,
+      skipSpeed: 4,
     });
     audioManager.setVolumes(1, 1, 1);
   };
@@ -324,14 +325,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   t,
   isRu = true,
 }) => {
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const restoreFocusRef = React.useRef<HTMLElement | null>(null);
+
+  // Возврат фокуса и первичный фокус внутри модалки.
+  React.useEffect(() => {
+    if (!show) return;
+    restoreFocusRef.current = document.activeElement as HTMLElement | null;
+    const timer = window.setTimeout(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      const first = el.querySelector<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
+      );
+      (first ?? el).focus();
+    }, 50);
+    return () => {
+      window.clearTimeout(timer);
+      restoreFocusRef.current?.focus?.();
+    };
+  }, [show]);
+
+  // Простой focus-trap: Tab не выходит за пределы диалога.
+  const trapFocus = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab') return;
+    const el = containerRef.current;
+    if (!el) return;
+    const nodes = Array.from(
+      el.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((node) => node.offsetParent !== null);
+    if (nodes.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
   return (
     <AnimatePresence>
       {show && (
         <motion.div
+          ref={containerRef}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="absolute inset-0 z-[100] bg-black flex flex-col"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.settings || 'Settings'}
+          tabIndex={-1}
+          onKeyDown={trapFocus}
+          className="absolute inset-0 z-[100] bg-black flex flex-col touch-auto overscroll-contain focus:outline-none"
           onPointerDown={(e) => e.stopPropagation()}
           onPointerUp={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
@@ -353,7 +406,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Content */}
-          <div className="flex-grow overflow-y-auto custom-scrollbar px-6 pb-24">
+          <div className="flex-grow overflow-y-auto site-scrollbar touch-pan-y overscroll-contain px-6 pb-24">
             <div className="max-w-3xl mx-auto pt-8">
               <SettingsPanel
                 settings={settings}
