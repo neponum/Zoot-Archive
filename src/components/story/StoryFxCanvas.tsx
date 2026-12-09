@@ -1394,11 +1394,12 @@ function spawnParticle(runtime: RuntimeSystem, age = 0): Particle | null {
   // Без растяжения искры и слэши выглядят квадратами вместо полос.
   let rotation = spawnValue(system.startRotation, 0);
   if (runtime.stretch > 0) {
-    const speedPx = Math.hypot(vx, vy);
-    // Длину полосы ограничиваем толщиной частицы: у искры 10 px полоса не
-    // должна быть 1500 px (lengthScale 1.5 × скорость 10 юнитов), иначе пламя
-    // растягивается до середины кадра. У слэшей частица толще и длиннее.
-    const length = Math.min(runtime.stretch * speedPx, Math.max(32, baseX * 6));
+    // Unity's stretched billboard: длина полосы — это размер частицы,
+    // умноженный на `lengthScale`, а не скорость. На скорости формула давала
+    // искре 10 px полосу в 1500 px (пламя до середины кадра), а дождю и
+    // спидлайнам — десятки тысяч пикселей. Сверху ограничиваем 2/3 кадра:
+    // этого хватает длинным слэшам и speedline, но не даёт уйти в бесконечность.
+    const length = Math.min(runtime.stretch * baseY, 480);
     if (length > baseY) {
       baseY = length;
       // Квад растягивается по локальной оси Y — разворачиваем её по скорости.
