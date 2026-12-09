@@ -62,6 +62,8 @@ const MIXSTORY_KV_BY_MAIN: Record<string, string> = {
 const MIXSTORY_KV_BY_EVENT: Record<string, string> = {
   act49side: 'first_of_a_thousand_autumns',
   act51side: 'people_a_people',
+  act55side: 'time_set_forth',
+  act56side: 'stars_dont_sleep',
   act53side: 'till_the_lands_become_an_orange',
   act16side: 'guiding_ahead',
   act18d0: 'a_walk_in_the_dusk',
