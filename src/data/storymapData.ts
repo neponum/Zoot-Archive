@@ -4,6 +4,11 @@ export interface StoryEpisodeItem {
   name: string;
   tag?: string;
   desc?: string;
+  /**
+   * Сцена для стори-онли глав (мини-истории без операций): у них нет кода
+   * стейджа, поэтому плитка открывает конкретный `storyTxt` напрямую.
+   */
+  storyTxt?: string;
 }
 
 export interface StorySetData {

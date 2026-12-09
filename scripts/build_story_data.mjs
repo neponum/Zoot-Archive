@@ -472,6 +472,24 @@ async function build() {
         seen.add(key);
         episodes.push({ code, name: stage.name || code, tag });
       }
+
+      // Мини-истории без операций (act21mini): у сцен нет ни stage-кода, ни
+      // отдельной кнопки. Показываем сами сцены как части ST-1…ST-N и
+      // открываем их напрямую по `storyTxt`.
+      if (episodes.length === 0) {
+        const seenScenes = new Set();
+        for (const node of nodes) {
+          const storyTxt = String(node.storyTxt || '');
+          if (!storyTxt || seenScenes.has(storyTxt)) continue;
+          seenScenes.add(storyTxt);
+          episodes.push({
+            code: `ST-${episodes.length + 1}`,
+            name: node.storyName || `Part ${episodes.length + 1}`,
+            tag: 'Interlude',
+            storyTxt,
+          });
+        }
+      }
     }
 
     return {

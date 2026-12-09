@@ -108,7 +108,13 @@ interface StoryIndexChapter {
   id?: string;
   year?: number;
   logoUrl?: string;
-  episodes?: Array<{ code: string; name: string; tag?: string; desc?: string }>;
+  episodes?: Array<{
+    code: string;
+    name: string;
+    tag?: string;
+    desc?: string;
+    storyTxt?: string;
+  }>;
   prologueStories?: StoryPrologueEntry[];
   titleMain?: string;
   subtitle?: string;
@@ -140,6 +146,10 @@ function mergeStoryIndex(
   const covered = new Set(
     Object.values(base.sets).map((set) => set.group)
   );
+  const setIdByGroup = new Map<string, string>();
+  for (const [id, set] of Object.entries(base.sets)) {
+    if (set.group && !setIdByGroup.has(set.group)) setIdByGroup.set(set.group, id);
+  }
   const sets: Record<string, StorySetData> = { ...base.sets };
   const lines = base.lines.map((line) => ({
     ...line,
@@ -154,7 +164,26 @@ function mergeStoryIndex(
     if (lineIndex === undefined) continue;
 
     for (const chapter of category.chapters ?? []) {
-      if (!chapter.id || !chapter.startStoryTxt || covered.has(chapter.id)) {
+      if (!chapter.id || !chapter.startStoryTxt) {
+        continue;
+      }
+      // Глава уже есть в статическом наборе: не дублируем её на карте, но
+      // добираем эпизоды из архива, если в старом сгенерированном сете их
+      // не было (мини-истории вроде act21mini).
+      if (covered.has(chapter.id)) {
+        const existingId = setIdByGroup.get(chapter.id);
+        const existing = existingId ? sets[existingId] : undefined;
+        if (
+          existing &&
+          (existing.episodes?.length ?? 0) === 0 &&
+          (chapter.episodes?.length ?? 0) > 0
+        ) {
+          sets[existingId as string] = {
+            ...existing,
+            episodes: chapter.episodes ?? [],
+            startStoryTxt: existing.startStoryTxt || chapter.startStoryTxt,
+          };
+        }
         continue;
       }
       const setId = `storyIndex_${chapter.id}`;
@@ -1481,7 +1510,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
       ? selectedSet.episodes
       : selectedSet.episodes.filter((ep) =>
           Boolean(
-            resolveOperationScenes(storyOps, selectedSet.group, ep.code)
+            ep.storyTxt || resolveOperationScenes(storyOps, selectedSet.group, ep.code)
           )
         );
 
@@ -1490,6 +1519,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
       ep: (typeof visibleEpisodes)[number] | undefined
     ): string | undefined => {
       if (!ep) return selectedSet.startStoryTxt;
+      if (ep.storyTxt) return ep.storyTxt;
       const scenes = resolveOperationScenes(
         storyOps,
         selectedSet.group,
@@ -1514,6 +1544,18 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
     ) => {
       setSelectedEpIdx(idx);
       if (!onOpenChapter) return;
+
+      // Стори-онли глава: у эпизода сразу задана сцена, кода операции нет.
+      if (ep.storyTxt) {
+        onOpenChapter(ep.storyTxt, {
+          code: ep.code,
+          name: ep.name,
+          desc: ep.desc,
+          chapter: selectedSet.name,
+          tag: ep.tag,
+        });
+        return;
+      }
 
       let scenes = resolveOperationScenes(
         storyOps,
