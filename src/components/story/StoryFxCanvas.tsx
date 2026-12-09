@@ -1327,7 +1327,11 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
       meshY,
       stretch:
         renderer?.mode === 1 && Number.isFinite(renderer?.lengthScale)
-          ? Math.abs(renderer?.lengthScale ?? 0)
+          // Unity's stretched billboard растягивает частицу на
+          // `lengthScale × velocityScale × скорость`. Без `velocityScale`
+          // (у 363 из 376 систем он 0) искры превращались в полосы на весь
+          // экран — пламя «взлетало» до середины кадра вместо нижней кромки.
+          ? Math.abs(renderer?.lengthScale ?? 0) * Math.abs(renderer?.velocityScale ?? 0)
           : 0,
       sizeScaleX,
       sizeScaleY,
