@@ -70,8 +70,8 @@ export interface StoryState {
   /** Эффекты `[effect]` (`playeffect`), могут висеть одновременно. */
   activeEffects: StoryActiveEffect[];
   cameraTransform: { x: number; y: number; scale: number; duration?: number; ease?: string } | null;
-  characterCutin: { bodyUrl: string; faceUrl?: string; line: StoryLine } | null;
-  blocker: { a: number; r: number; g: number; b: number; duration: number; initr?: number; initg?: number; initb?: number; inita?: number; ease?: string; tweenId?: string } | null;
+  characterCutin: { bodyUrl: string; faceUrl?: string; faceRect?: { x: number; y: number; w: number; h: number }; line: StoryLine } | null;
+  blocker: { a: number; r: number; g: number; b: number; duration: number; initr?: number; initg?: number; initb?: number; inita?: number; ease?: string; tweenId?: string; curtain?: { from: number; to: number; direction: number; grad?: boolean } } | null;
   isAuto: boolean;
   isSkipping: boolean;
   showUI: boolean;
@@ -104,14 +104,14 @@ export type StoryAction =
   | { type: 'UPDATE_CHARACTER_SLOT'; payload: { slot: string; data: CharacterSlotData } }
   | { type: 'UPDATE_CHARACTER_SLOTS'; payload: Record<string, CharacterSlotData> }
   | { type: 'CLEAR_CHARACTER_SLOTS'; payload?: string | { slot?: string; duration?: number } } // Optional slot to clear
-  | { type: 'SET_FOCUS'; payload: number }
+  | { type: 'SET_FOCUS'; payload: number | string }
   | { type: 'SET_DIALOGUE'; payload: { speaker: string | null; text: string; index?: number; isSubtitle?: boolean; line?: StoryLine | null } }
   | { type: 'SET_SUBTITLE'; payload: StoryLine | null }
   | { type: 'SET_TYPEWRITER_FINISHED'; payload: boolean }
   | { type: 'SET_SKIP_TYPEWRITER'; payload: boolean }
   | { type: 'SET_DECISION'; payload: StoryLine | null }
   | { type: 'SET_IMAGE'; payload: { url: string | null; tween?: any } }
-  | { type: 'SET_CHARACTER_CUTIN'; payload: { bodyUrl: string; faceUrl?: string; line: StoryLine } | null }
+  | { type: 'SET_CHARACTER_CUTIN'; payload: { bodyUrl: string; faceUrl?: string; faceRect?: { x: number; y: number; w: number; h: number }; line: StoryLine } | null }
   | { type: 'SET_SHAKE'; payload: { isShaking: boolean; config?: { x: number; y: number; vibrato: number } | null; duration?: number } }
   | { type: 'SET_FLASH'; payload: { active: boolean, duration: number } }
   | { type: 'SET_CAMERA_EFFECT'; payload: { effect: string; duration: number; amount: number } | null }
@@ -120,7 +120,7 @@ export type StoryAction =
   | { type: 'REMOVE_EFFECT'; payload: string }
   | { type: 'CLEAR_EFFECTS' }
   | { type: 'SET_CAMERA_TRANSFORM'; payload: { x?: number; y?: number; scale?: number; duration?: number; ease?: string } | null }
-  | { type: 'SET_BLOCKER'; payload: { a: number; r: number; g: number; b: number; duration: number; initr?: number; initg?: number; initb?: number; inita?: number; ease?: string; tweenId?: string } | null }
+  | { type: 'SET_BLOCKER'; payload: { a: number; r: number; g: number; b: number; duration: number; initr?: number; initg?: number; initb?: number; inita?: number; ease?: string; tweenId?: string; curtain?: { from: number; to: number; direction: number; grad?: boolean } } | null }
   | { type: 'SET_ANIM_TEXT'; payload: StoryLine | null }
   | { type: 'ADD_STICKER'; payload: StoryLine }
   | { type: 'CLEAR_STICKERS' }
@@ -355,11 +355,31 @@ export function storyReducer(state: StoryState, action: StoryAction): StoryState
       };
     }
     case 'SET_FOCUS': {
-      const slotMap: Record<number, string> = { 1: 'left', 2: 'center', 3: 'right' };
-      const targetSlot = slotMap[action.payload];
+      // focus в скриптах бывает числом (1/2/3 — слот) и строкой:
+      // l/m/r, left/center/right, none/n, all/a. Раньше строки превращались
+      // в NaN, и подсветка говорящего не включалась вообще.
+      const raw = action.payload;
+      const value = typeof raw === 'string' ? raw.trim().toLowerCase() : raw;
+      const slotByNumber: Record<number, string> = { 1: 'left', 2: 'center', 3: 'right' };
+      const slotByName: Record<string, string> = {
+        l: 'left', left: 'left',
+        m: 'center', c: 'center', center: 'center',
+        r: 'right', right: 'right',
+      };
+      const occupied = (slot: string) => Boolean(state.characterSlots[slot]?.url);
       const nextSlots = { ...state.characterSlots };
       Object.keys(nextSlots).forEach((slot) => {
-        nextSlots[slot] = { ...nextSlots[slot], focus: slot === targetSlot };
+        let focus = false;
+        if (value === 'all' || value === 'a') {
+          focus = occupied(slot);
+        } else if (typeof value === 'number') {
+          if (Number.isFinite(value) && slotByNumber[value] === slot) {
+            focus = occupied(slot);
+          }
+        } else if (typeof value === 'string' && slotByName[value] === slot) {
+          focus = occupied(slot);
+        }
+        nextSlots[slot] = { ...nextSlots[slot], focus };
       });
       return { ...state, characterSlots: nextSlots };
     }

@@ -337,7 +337,11 @@ export class StoryParser {
           assetName: params.name,
           assetName2: params.name2,
           slot: params.slot,
-          focus: params.focus !== undefined ? parseInt(params.focus, 10) : undefined,
+          focus: params.focus !== undefined
+            ? (/^-?\d+$/.test(String(params.focus).trim())
+                ? parseInt(String(params.focus).trim(), 10)
+                : String(params.focus).trim().toLowerCase())
+            : undefined,
           duration: this.parseTimeParam(params.duration, params.fadetime, params.time),
           posFrom: params.posfrom,
           posTo: params.posto,
@@ -588,10 +592,10 @@ export class StoryParser {
           r: params.r !== undefined ? parseFloat(params.r) : 0,
           g: params.g !== undefined ? parseFloat(params.g) : 0,
           b: params.b !== undefined ? parseFloat(params.b) : 0,
-          initr: params.initr !== undefined ? parseFloat(params.initr) : undefined,
-          initg: params.initg !== undefined ? parseFloat(params.initg) : undefined,
-          initb: params.initb !== undefined ? parseFloat(params.initb) : undefined,
-          inita: params.inita !== undefined ? parseFloat(params.inita) : undefined,
+          initr: params.initr !== undefined ? parseFloat(params.initr) : (params.rfrom !== undefined ? parseFloat(params.rfrom) : undefined),
+          initg: params.initg !== undefined ? parseFloat(params.initg) : (params.gfrom !== undefined ? parseFloat(params.gfrom) : undefined),
+          initb: params.initb !== undefined ? parseFloat(params.initb) : (params.bfrom !== undefined ? parseFloat(params.bfrom) : undefined),
+          inita: params.inita !== undefined ? parseFloat(params.inita) : (params.afrom !== undefined ? parseFloat(params.afrom) : undefined),
           duration: this.parseTimeParam(params.fadetime, params.duration) ?? 0,
           block: params.block === 'true',
           ease: params.ease,
@@ -869,6 +873,7 @@ export class StoryParser {
           direction: params.direction,
           fillFrom: params.fillfrom !== undefined ? parseFloat(params.fillfrom) : undefined,
           fillTo: params.fillto !== undefined ? parseFloat(params.fillto) : undefined,
+          grad: params.grad === 'true',
           duration: this.parseTimeParam(params.fadetime, params.duration, params.time),
           originalTag: original
         };
@@ -892,7 +897,7 @@ export class StoryParser {
           tsFrom: params.tsfrom,
           tsTo: params.tsto,
           tsDuration: params.tsduration !== undefined ? parseFloat(params.tsduration) : undefined,
-          switch: params.switch === 'true',
+          switch: params.switch !== undefined ? params.switch === 'true' : undefined,
           style: params.style,
           offset: params.offset,
           channel: params.channel,
@@ -984,7 +989,20 @@ export class StoryParser {
       case 'camerascale':
         return {
           type: 'cameratween',
-          scale: params.scale ? parseFloat(params.scale) : undefined,
+          // `scale` бывает числом, но в корпусе почти всегда именованный:
+          // CLOSE / MID / FAR / DEFAULT. parseFloat("CLOSE") давал NaN,
+          // из-за чего `scale(NaN)` отбрасывался браузером и зум не работал.
+          scale: params.scale ? (() => {
+            const numeric = parseFloat(params.scale);
+            if (Number.isFinite(numeric)) return numeric;
+            const named: Record<string, number> = {
+              close: 1.2,
+              mid: 1.12,
+              far: 1.05,
+              default: 1,
+            };
+            return named[params.scale.trim().toLowerCase()];
+          })() : undefined,
           duration: this.parseTimeParam(params.duration, params.fadetime, params.time),
           ease: params.ease,
           block: params.block === 'true',
@@ -1079,6 +1097,7 @@ export class StoryParser {
           y: 0,
           z: 0,
           scale: 1,
+          duration: this.parseTimeParam(params.time, params.duration, params.fadetime),
           originalTag: original
         };
 

@@ -4,18 +4,40 @@ import { StoryLine } from '../../types';
 import { handleImageFallback } from '../../lib/imageFallback';
 
 interface CharacterCutinLayerProps {
-  characterCutin: { bodyUrl: string; faceUrl?: string; line: StoryLine } | null;
+  characterCutin: {
+    bodyUrl: string;
+    faceUrl?: string;
+    faceRect?: { x: number; y: number; w: number; h: number };
+    line: StoryLine;
+  } | null;
 }
 
 export function CharacterCutinLayer({ characterCutin }: CharacterCutinLayerProps) {
   // Use explicit width from line or default to 50% width
   const refWidth = 1920;
   const panelWidthPercent = characterCutin?.line.width ? (characterCutin.line.width / refWidth) * 100 : 125;
-  
+
   // Calculate offset relative to reference width for consistent scaling
   // Default offset is -300px on a 1920 screen (approx -15.6%)
   const offsetXPercent = characterCutin?.line.offsetx !== undefined ? (characterCutin.line.offsetx / refWidth) * 100 : -30;
   const leftPositionPercent = 50 + offsetXPercent;
+
+  const [natural, setNatural] = React.useState<{ w: number; h: number } | null>(null);
+  const [faceLoaded, setFaceLoaded] = React.useState(false);
+  const [faceIsFullBody, setFaceIsFullBody] = React.useState(false);
+
+  React.useEffect(() => {
+    setNatural(null);
+    setFaceLoaded(false);
+    setFaceIsFullBody(false);
+  }, [characterCutin?.bodyUrl]);
+
+  const faceRect = characterCutin?.faceRect;
+  const faceFits =
+    !!(faceRect && natural &&
+      faceRect.x >= 0 && faceRect.y >= 0 &&
+      faceRect.x + faceRect.w <= natural.w &&
+      faceRect.y + faceRect.h <= natural.h);
 
   return (
     <div className="absolute inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 12 }}>
@@ -42,29 +64,50 @@ export function CharacterCutinLayer({ characterCutin }: CharacterCutinLayerProps
           >
             {/* Image container anchored to the center of the panel */}
             <div className="absolute inset-0 flex items-end justify-center overflow-hidden z-10">
-              <div className="relative h-full w-full flex items-end justify-center translate-y-[50%]">
+              <div className="relative h-[150%] w-fit flex items-end justify-center translate-y-[50%]">
                 <img 
                    src={characterCutin.bodyUrl} 
                    alt="Cut-in"
                    decoding="async"
+                   onLoad={(e) => {
+                     const w = e.currentTarget.naturalWidth;
+                     const h = e.currentTarget.naturalHeight;
+                     if (w && h) setNatural({ w, h });
+                   }}
                    onError={(e) => {
                      if (!handleImageFallback(e, characterCutin.bodyUrl)) {
                        e.currentTarget.style.opacity = '0';
                      }
                    }}
-                   className="h-[150%] w-full max-w-full origin-bottom object-contain object-bottom pointer-events-none drop-shadow-2xl"
+                   className="h-full w-auto max-w-none origin-bottom object-contain object-bottom pointer-events-none drop-shadow-2xl"
                 />
-                {characterCutin.faceUrl && (
+                {characterCutin.faceUrl && faceFits && !faceIsFullBody && natural && faceRect && (
                   <img 
                     src={characterCutin.faceUrl} 
                     alt="Cut-in expression"
                     decoding="async"
+                    onLoad={(e) => {
+                      const w = e.currentTarget.naturalWidth;
+                      const h = e.currentTarget.naturalHeight;
+                      if (natural && w >= natural.w * 0.9 && h >= natural.h * 0.9) {
+                        setFaceIsFullBody(true);
+                      }
+                      setFaceLoaded(true);
+                    }}
                     onError={(e) => {
                       if (!handleImageFallback(e, characterCutin.faceUrl || '')) {
                         e.currentTarget.style.opacity = '0';
                       }
                     }}
-                    className="absolute bottom-0 h-[150%] w-full max-w-full origin-bottom object-contain object-bottom pointer-events-none"
+                    className={`absolute max-w-none pointer-events-none transition-opacity duration-150 ${
+                      faceLoaded ? 'opacity-100' : 'opacity-0'
+                    }`}
+                    style={{
+                      left: `${(faceRect.x / natural.w) * 100}%`,
+                      top: `${(faceRect.y / natural.h) * 100}%`,
+                      width: `${(faceRect.w / natural.w) * 100}%`,
+                      height: `${(faceRect.h / natural.h) * 100}%`,
+                    }}
                   />
                 )}
               </div>
@@ -75,4 +118,3 @@ export function CharacterCutinLayer({ characterCutin }: CharacterCutinLayerProps
     </div>
   );
 }
-

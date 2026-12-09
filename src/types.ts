@@ -101,7 +101,7 @@ export interface StoryLine {
   direction?: string;
   introAssetName?: string;
   slot?: string;
-  focus?: number;
+  focus?: number | string;
   volume?: number;
   duration?: number;
   posFrom?: string;
@@ -177,6 +177,7 @@ export interface StoryLine {
   sDuration?: number;
   fillFrom?: number;
   fillTo?: number;
+  grad?: boolean;
   focusType?: string;
   from?: number;
   to?: number;

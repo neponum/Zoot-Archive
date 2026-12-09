@@ -36,6 +36,21 @@ export const normalizeCoordY = (y?: number, scaleY: number = 1): number => {
   return Math.max(-35, Math.min(35, rawPercent));
 };
 
+/**
+ * Камера двигается в противоположную сторону от контента: +Y в Unity
+ * поднимает камеру, поэтому сцена в CSS должна уехать вниз (+translateY).
+ * Отдельная функция, потому что normalizeCoordY инвертирует знак для картинок.
+ */
+export const normalizeCameraY = (y?: number, scaleY: number = 1): number => {
+  if (y === undefined || isNaN(y)) return 0;
+  const rawPercent = (y / 1080) * 100;
+  if (scaleY > 1) {
+    const maxBound = ((scaleY - 1) / 2) * 100;
+    return Math.max(-maxBound, Math.min(maxBound, rawPercent));
+  }
+  return Math.max(-35, Math.min(35, rawPercent));
+};
+
 export const BackgroundLayer: React.FC<BackgroundLayerProps> = React.memo(({
   bgUrl,
   imageUrl,
@@ -54,6 +69,10 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = React.memo(({
   const bgYFrom = bgTween?.yFrom !== undefined ? normalizeCoordY(bgTween.yFrom, bgScaleYFrom ?? bgScaleY) : undefined;
   const bgDuration = bgTween?.duration !== undefined ? bgTween.duration : 1.0;
   const bgEase = bgTween?.ease || "easeInOut";
+  // Кроссфейд фона должен идти столько же, сколько fadetime из скрипта,
+  // а не всегда 0.5 с. Верхний слой появляется поверх старого, а старый
+  // остаётся непрозрачным до конца — иначе суммарная яркость проваливается.
+  const bgFadeDuration = Math.max(0, Math.min(20, bgTween?.duration ?? 0.5));
 
   const isImageTween = imageTween?.type === 'imagetween' || (imageTween?.xScaleTo !== undefined || imageTween?.xTo !== undefined || imageTween?.xScaleFrom !== undefined || imageTween?.yTo !== undefined || imageTween?.yFrom !== undefined);
 
@@ -100,8 +119,8 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = React.memo(({
               key={bgUrl === 'BLACK_FALLBACK' ? 'black' : bgUrl}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ opacity: { duration: 0.5 } }}
+              exit={{ opacity: 1, transition: { duration: bgFadeDuration } }}
+              transition={{ opacity: { duration: bgFadeDuration } }}
               className="absolute inset-0"
             >
               <CssTransformBox
@@ -150,7 +169,7 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = React.memo(({
             key={imageUrl}
             initial={{ opacity: imageFadeDuration === 0 ? 1 : 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            exit={{ opacity: 1, transition: { duration: imageFadeDuration } }}
             transition={{ opacity: { duration: imageFadeDuration } }}
             className="absolute inset-0 z-[24] pointer-events-none overflow-hidden flex items-center justify-center"
           >

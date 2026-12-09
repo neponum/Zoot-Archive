@@ -7,7 +7,7 @@ import { parseTags } from '../../lib/textUtils';
 interface CinematicEffectsLayerProps {
   isFlashing: { active: boolean, duration: number };
   cameraEffect: { effect: string, duration: number, amount: number } | null;
-  blocker: { a: number, r: number, g: number, b: number, duration: number, initr?: number; initg?: number; initb?: number; inita?: number, ease?: string, tweenId?: string } | null;
+  blocker: { a: number, r: number, g: number, b: number, duration: number, initr?: number; initg?: number; initb?: number; inita?: number, ease?: string, tweenId?: string, curtain?: { from: number; to: number; direction: number; grad?: boolean } } | null;
   activeAnimText: StoryLine | null;
 }
 
@@ -17,6 +17,27 @@ const getRgba = (r: number, g: number, b: number, a: number) => {
   const safeB = isNaN(b) ? 0 : (b <= 1 ? Math.round(b * 255) : Math.round(b));
   const safeA = isNaN(a) ? 0 : Math.max(0, Math.min(1, a));
   return `rgba(${safeR}, ${safeG}, ${safeB}, ${safeA})`;
+};
+
+/**
+ * `[Curtain(direction, fillfrom, fillto)]` — не полноэкранный чёрный, а
+ * растущая от края шторка. Направления 0..7 идут по кругу от левого края:
+ * 0 лево, 1 лево-верх, 2 верх, 3 право-верх, 4 право, 5 право-низ,
+ * 6 низ, 7 лево-низ.
+ */
+const curtainClip = (coverage: number, direction: number): string => {
+  const c = Math.max(0, Math.min(1, coverage)) * 100;
+  const rest = 100 - c;
+  switch (direction) {
+    case 1: return `inset(0 ${rest}% ${rest}% 0)`;
+    case 2: return `inset(0 0 ${rest}% 0)`;
+    case 3: return `inset(0 0 ${rest}% ${rest}%)`;
+    case 4: return `inset(0 0 0 ${rest}%)`;
+    case 5: return `inset(${rest}% 0 0 ${rest}%)`;
+    case 6: return `inset(${rest}% 0 0 0)`;
+    case 7: return `inset(${rest}% ${rest}% 0 0)`;
+    default: return `inset(0 ${rest}% 0 0)`;
+  }
 };
 
 export const CinematicEffectsLayer: React.FC<CinematicEffectsLayerProps> = ({
@@ -38,14 +59,33 @@ export const CinematicEffectsLayer: React.FC<CinematicEffectsLayerProps> = ({
   return (
     <>
       {/* Blocker Layer */}
-      {blockerProps && (
+      {blockerProps && blocker?.curtain && (
+        <motion.div
+          key="curtain"
+          initial={{ clipPath: curtainClip(blocker.curtain.from, blocker.curtain.direction) }}
+          animate={{ clipPath: curtainClip(blocker.curtain.to, blocker.curtain.direction) }}
+          transition={{
+            duration: blockerProps.duration,
+            ease: (blockerProps.ease as any) || "easeInOut",
+          }}
+          style={{ backgroundColor: blockerProps.target }}
+          className="absolute inset-0 z-[25] pointer-events-none"
+        />
+      )}
+      {blockerProps && !blocker?.curtain && (
         <motion.div
           // Re-mount only when a new blocker command arrives (identified by its tweenId) so the
           // "snap" from the initial colour is preserved without remounting on every re-render.
           key={blocker?.initr !== undefined ? `snap-${blocker.initr}-${blocker.initg}-${blocker.initb}-${blocker.inita}-${blocker.tweenId ?? ''}` : 'continuous'}
-          initial={blockerProps.initial ? { backgroundColor: blockerProps.initial } : false}
+          initial={
+            blockerProps.initial
+              ? { backgroundColor: blockerProps.initial }
+              // Первый blocker после загрузки сцены должен плавно проявиться,
+              // а не рубить кадр в чёрное: стартуем с прозрачного цвета.
+              : { backgroundColor: 'rgba(0, 0, 0, 0)' }
+          }
           animate={{ backgroundColor: blockerProps.target }}
-          transition={{ 
+          transition={{
             duration: blockerProps.duration,
             ease: (blockerProps.ease as any) || "easeInOut"
           }}

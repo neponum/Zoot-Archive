@@ -6,7 +6,7 @@ import { audioManager } from '../services/audioManager';
 import { CacheService } from '../services/cacheService';
 import { StoryLine, StoryChapter, Language } from '../types';
 import { UI_STRINGS } from '../translations';
-import { BackgroundLayer, normalizeCoordX, normalizeCoordY } from './story/BackgroundLayer';
+import { BackgroundLayer, normalizeCoordX, normalizeCameraY } from './story/BackgroundLayer';
 import { CssTransformBox } from './story/CssTransformBox';
 import { CharacterLayer } from './story/CharacterLayer';
 import { CharacterCutinLayer } from './story/CharacterCutinLayer';
@@ -562,21 +562,44 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               };
 
               const slot1 = getSlotName(line.slot);
-              const charsToLoad: { name: string, slot: string, focus: boolean }[] = [];
+              const charsToLoad: { name: string; slot: string }[] = [];
 
               if (line.assetName) {
-                charsToLoad.push({ name: line.assetName, slot: slot1, focus: line.focus === 1 });
+                charsToLoad.push({ name: line.assetName, slot: slot1 });
               }
 
               if (line.assetName2) {
                 const slot2 = slot1 === 'left' ? 'right' : slot1 === 'right' ? 'left' : 'right';
-                charsToLoad.push({ name: line.assetName2, slot: slot2, focus: line.focus === 2 });
+                charsToLoad.push({ name: line.assetName2, slot: slot2 });
               }
 
               if (charsToLoad.length > 1) {
                 if (charsToLoad[0].slot === 'center') charsToLoad[0].slot = 'left';
                 if (charsToLoad[1].slot === 'center') charsToLoad[1].slot = 'right';
               }
+
+              // focus: число — индекс персонажа в этой команде (1..N), если
+              // его нет — номер слота; строка — l/m/r, none/n, all/a.
+              const resolveFocusSlot = (): string | undefined => {
+                const raw = line.focus;
+                if (raw === undefined) return undefined;
+                if (typeof raw === 'string') {
+                  const value = raw.trim().toLowerCase();
+                  if (value === 'all' || value === 'a') return 'all';
+                  if (value === 'none' || value === 'n' || value === '-1' || value === '0' || value === '') return 'none';
+                  const byName: Record<string, string> = {
+                    l: 'left', left: 'left',
+                    m: 'center', c: 'center', center: 'center',
+                    r: 'right', right: 'right',
+                  };
+                  return byName[value] ?? 'none';
+                }
+                const byIndex = Number.isFinite(raw) ? charsToLoad[raw - 1]?.slot : undefined;
+                if (byIndex) return byIndex;
+                const byNumber: Record<number, string> = { 1: 'left', 2: 'center', 3: 'right' };
+                return Number.isFinite(raw) ? (byNumber[raw] ?? 'none') : 'none';
+              };
+              const focusSlot = resolveFocusSlot();
 
               // Load character assets (body, face, positioning) using the new asset info service
               const slotUpdates: Record<string, CharacterSlotData> = {};
@@ -586,7 +609,23 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               charsToLoad.forEach((char, index) => {
                 const assetInfo = assetInfos[index];
                 const existingSlot = characterSlotsRef.current[char.slot];
-                const hasNewAnim = line.posFrom || line.posTo || line.aFrom !== undefined || line.aTo !== undefined;
+                // fadetime тоже должен управлять входом, даже без pos/alpha.
+                const hasNewAnim = Boolean(
+                  line.posFrom ||
+                  line.posTo ||
+                  line.aFrom !== undefined ||
+                  line.aTo !== undefined ||
+                  line.duration !== undefined
+                );
+                // Не наследуем чужую анимацию и «затухание в 0»: иначе новый
+                // персонаж в том же слоте монтируется невидимым (aTo=0).
+                const sameCharacter = Boolean(
+                  existingSlot &&
+                  existingSlot.name === char.name &&
+                  existingSlot.url === assetInfo.bodyUrl &&
+                  !existingSlot.isExiting
+                );
+                const canInherit = sameCharacter && existingSlot?.animation?.aTo !== 0;
 
                 slotUpdates[char.slot] = {
                   url: assetInfo.bodyUrl,
@@ -594,7 +633,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                   faceRect: assetInfo.faceRect,
                   size: assetInfo.size,
                   pos: assetInfo.pos,
-                  focus: char.focus,
+                  focus: focusSlot === 'all' || focusSlot === char.slot,
                   name: char.name,
                   animation: hasNewAnim ? {
                     posFrom: line.posFrom,
@@ -602,10 +641,13 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                     aFrom: line.aFrom,
                     aTo: line.aTo,
                     duration: line.duration
-                  } : (existingSlot && !existingSlot.isExiting ? existingSlot.animation : undefined)
+                  } : (canInherit ? existingSlot?.animation : undefined)
                 };
               });
               dispatch({ type: 'UPDATE_CHARACTER_SLOTS', payload: slotUpdates });
+              if (focusSlot !== undefined) {
+                dispatch({ type: 'SET_FOCUS', payload: focusSlot });
+              }
             } else if (line.posFrom || line.posTo || line.aFrom !== undefined || line.aTo !== undefined) {
               const getSlotName = (rawSlot: string | undefined): string => {
                 let s = (rawSlot || 'center').toLowerCase();
@@ -759,9 +801,9 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
           case 'charactercutin':
             if (line.assetName) {
-              const { bodyUrl, faceUrl } = await getCharacterAssetInfo(line.assetName);
+              const { bodyUrl, faceUrl, faceRect } = await getCharacterAssetInfo(line.assetName);
               if (processToken.current !== token) return;
-              dispatch({ type: 'SET_CHARACTER_CUTIN', payload: { bodyUrl, faceUrl, line } });
+              dispatch({ type: 'SET_CHARACTER_CUTIN', payload: { bodyUrl, faceUrl, faceRect, line } });
             } else {
               dispatch({ type: 'SET_CHARACTER_CUTIN', payload: null });
             }
@@ -1112,7 +1154,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                 x: line.x,
                 y: line.y,
                 scale: line.scale,
-                duration: 0
+                duration: line.duration ?? 0
               }
             });
             break;
@@ -1338,34 +1380,61 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             dispatch({ type: 'SET_IMAGE', payload: { url: null } });
             break;
 
-          case 'curtain':
-            dispatch({
-              type: 'SET_BLOCKER',
-              payload: {
-                a: 1,
-                r: 0,
-                g: 0,
-                b: 0,
-                duration: (line.duration || 0.25) / 2
+          case 'curtain': {
+            const duration = line.duration ?? 0.25;
+            const hasFill = line.fillFrom !== undefined || line.fillTo !== undefined;
+            if (hasFill) {
+              const direction = Number(line.direction ?? 6);
+              dispatch({
+                type: 'SET_BLOCKER',
+                payload: {
+                  a: 1,
+                  r: 0,
+                  g: 0,
+                  b: 0,
+                  duration,
+                  curtain: {
+                    from: Math.max(0, Math.min(1, line.fillFrom ?? 0)),
+                    to: Math.max(0, Math.min(1, line.fillTo ?? 1)),
+                    direction: Number.isFinite(direction) ? direction : 6,
+                    grad: line.grad,
+                  },
+                },
+              });
+              if (duration > 0 && !isSkipping) {
+                if (!await waitForCompletion(duration)) return;
               }
-            });
-            if (line.duration && !isSkipping) {
-              if (!await waitForCompletion((line.duration || 0.25) / 2)) return;
-            }
-            dispatch({
-              type: 'SET_BLOCKER',
-              payload: {
-                a: 0,
-                r: 0,
-                g: 0,
-                b: 0,
-                duration: (line.duration || 0.25) / 2
+            } else {
+              // Без fillfrom/fillto — обычный полноэкранный фейд (вход/выход).
+              dispatch({
+                type: 'SET_BLOCKER',
+                payload: {
+                  a: 1,
+                  r: 0,
+                  g: 0,
+                  b: 0,
+                  duration: duration / 2,
+                },
+              });
+              if (duration > 0 && !isSkipping) {
+                if (!await waitForCompletion(duration / 2)) return;
               }
-            });
-            if (line.duration && !isSkipping) {
-              if (!await waitForCompletion((line.duration || 0.25) / 2)) return;
+              dispatch({
+                type: 'SET_BLOCKER',
+                payload: {
+                  a: 0,
+                  r: 0,
+                  g: 0,
+                  b: 0,
+                  duration: duration / 2,
+                },
+              });
+              if (duration > 0 && !isSkipping) {
+                if (!await waitForCompletion(duration / 2)) return;
+              }
             }
             break;
+          }
 
           case 'focusout': {
             const isBlurring = (line.to !== undefined && line.to > 0) || (line.from !== undefined && line.to === undefined && line.from === 0);
@@ -2088,6 +2157,14 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const isAnyModalOpen = showSettings || showBackConfirm || showLog || showBugReport || showHelp;
   const shouldShake = isShaking && !isAnyModalOpen && (settings.shakeIntensity ?? 1) > 0;
 
+  // Камера: масштаб не может быть меньше 1 (иначе по краям чёрная рамка),
+  // а пан ограничивается тем же scale-aware clamp, что и у картинки.
+  const cameraScale = Number.isFinite(cameraTransform?.scale)
+    ? Math.max(1, cameraTransform?.scale as number)
+    : 1;
+  const cameraX = normalizeCoordX(cameraTransform?.x ?? 0, cameraScale);
+  const cameraY = normalizeCameraY(cameraTransform?.y ?? 0, cameraScale);
+
   const renderBgEffect = (effect: {
     id: string;
     name: string;
@@ -2158,10 +2235,10 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
         className="relative w-full max-w-[177.78dvh] aspect-video bg-black shadow-2xl overflow-hidden @container"
       >
         <CssTransformBox
-          x={normalizeCoordX(cameraTransform?.x ?? 0)}
-          y={normalizeCoordY(cameraTransform?.y ?? 0)}
-          scaleX={cameraTransform?.scale ?? 1}
-          scaleY={cameraTransform?.scale ?? 1}
+          x={cameraX}
+          y={cameraY}
+          scaleX={cameraScale}
+          scaleY={cameraScale}
           duration={cameraTransform?.duration !== undefined ? cameraTransform.duration : 1.0}
           ease={cameraTransform?.ease || "easeInOut"}
           unit="%"

@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn } from '../../lib/utils';
 import { handleImageFallback } from '../../lib/imageFallback';
-import { recordLoadedImage, isImageLoadedInCache, getNaturalSize } from '../../services/storyService';
+import { recordLoadedImage, getNaturalSize } from '../../services/storyService';
 
 interface CharacterSlot {
   url: string | null;
@@ -37,10 +36,6 @@ const CharacterSlotItem: React.FC<{ slot: string; data: CharacterSlot; character
     return null;
   });
 
-  const [faceLoaded, setFaceLoaded] = useState<boolean>(() => {
-    if (!data.faceUrl) return true;
-    return isImageLoadedInCache(data.faceUrl);
-  });
   const [faceIsFullBody, setFaceIsFullBody] = useState(false);
 
   // Sync face loaded and naturalSize states when URL or size changes
@@ -50,11 +45,6 @@ const CharacterSlotItem: React.FC<{ slot: string; data: CharacterSlot; character
       setNaturalSize(cached ?? null);
     } else {
       setNaturalSize(null);
-    }
-    if (data.faceUrl) {
-      setFaceLoaded(isImageLoadedInCache(data.faceUrl));
-    } else {
-      setFaceLoaded(true);
     }
     setFaceIsFullBody(false);
   }, [data.url, data.faceUrl]);
@@ -72,9 +62,6 @@ const CharacterSlotItem: React.FC<{ slot: string; data: CharacterSlot; character
   const handleFaceRef = React.useCallback((img: HTMLImageElement | null) => {
     if (img) {
       if (data.faceUrl) recordLoadedImage(data.faceUrl);
-      if (img.complete && img.naturalWidth) {
-        setFaceLoaded(true);
-      }
     }
   }, [data.faceUrl]);
 
@@ -224,7 +211,6 @@ const CharacterSlotItem: React.FC<{ slot: string; data: CharacterSlot; character
         {/* Render face expression overlay with precise positioning relative to the body image */}
         {showFaceOverlay && data.faceUrl && data.faceRect && naturalSize && (
           <img 
-            key={data.faceUrl}
             ref={handleFaceRef}
             src={data.faceUrl} 
             alt="" 
@@ -234,10 +220,7 @@ const CharacterSlotItem: React.FC<{ slot: string; data: CharacterSlot; character
                 e.currentTarget.style.opacity = '0';
               }
             }}
-            className={cn(
-              "absolute max-w-none pointer-events-none select-none",
-              faceLoaded ? "opacity-100" : "opacity-0"
-            )}
+            className="absolute max-w-none pointer-events-none select-none transition-opacity duration-150"
             style={{
               // We use percentages relative to the body image's ACTUAL pixel dimensions (naturalSize)
               // This ensures the face is perfectly aligned even if the asset has padding or different resolution
@@ -259,7 +242,6 @@ const CharacterSlotItem: React.FC<{ slot: string; data: CharacterSlot; character
               } else {
                 setFaceIsFullBody(false);
               }
-              setFaceLoaded(true);
             }}
 
           />
