@@ -216,6 +216,13 @@ const ArtWork: React.FC<{
   fetchPriority?: 'high' | 'low' | 'auto';
   draggable?: boolean;
   fallbackSrc?: string;
+  /**
+   * Последний рубеж, если и `fallbackSrc` не открылся. Нужен, когда основной
+   * кадр идёт через wsrv (webp), а первый фолбэк — уменьшенный KV: при
+   * недоступном wsrv лучше отдать оригинальный большой PNG, чем растянутый
+   * маленький.
+   */
+  finalFallbackSrc?: string;
 }> = ({
   src,
   alt,
@@ -224,6 +231,7 @@ const ArtWork: React.FC<{
   fetchPriority,
   draggable = false,
   fallbackSrc,
+  finalFallbackSrc,
 }) => {
   const [currentSrc, setCurrentSrc] = useState(src);
   const [loaded, setLoaded] = useState(false);
@@ -261,6 +269,11 @@ const ArtWork: React.FC<{
           if (fallbackSrc && currentSrc !== fallbackSrc) {
             setLoaded(false);
             setCurrentSrc(fallbackSrc);
+            return;
+          }
+          if (finalFallbackSrc && currentSrc !== finalFallbackSrc) {
+            setLoaded(false);
+            setCurrentSrc(finalFallbackSrc);
             return;
           }
           setLoaded(false);
@@ -1584,7 +1597,8 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
             alt=""
             loading="eager"
             fetchPriority="high"
-            fallbackSrc={setArt(selectedSet)}
+            fallbackSrc={setCover(selectedSet)}
+            finalFallbackSrc={setArt(selectedSet)}
             className="w-full h-full object-cover object-[65%_center] md:object-right"
           />
         </div>
@@ -1606,7 +1620,8 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
             alt={selectedSet.name}
             loading="eager"
             fetchPriority="high"
-            fallbackSrc={setArt(selectedSet)}
+            fallbackSrc={setCover(selectedSet)}
+            finalFallbackSrc={setArt(selectedSet)}
             className="md:hidden w-full h-full object-cover object-center pointer-events-none"
           />
 
