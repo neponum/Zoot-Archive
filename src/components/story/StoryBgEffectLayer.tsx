@@ -135,11 +135,18 @@ export const StoryBgEffectSlot: React.FC<{ effect: BgEffectState | null }> = ({
   if (effect) lastRef.current = effect;
   const source = effect ?? lastRef.current;
 
+  // Положительный `y` в `[bgeffect]` поднимает эффект, но слой фоновых
+  // эффектов в AVG стоит чуть выше нижней кромки сцены: очаг пламени
+  // (`$eb_burn` в DS-ST-1) оказывался над фоном. Верхние эффекты (`y = 0`)
+  // и отрицательные `y` не трогаем, чтобы не сдвигать солнце/снег.
+  const rawY = source?.y ?? 0;
+  const effectY = rawY > 0 ? Math.max(0, rawY - 60) : rawY;
+
   return (
     <div
       className="pointer-events-none absolute inset-0 z-[24]"
       style={{
-        transform: `translate(${((source?.x ?? 0) / 1280) * 100}%, ${(-(source?.y ?? 0) / 720) * 100}%)`,
+        transform: `translate(${((source?.x ?? 0) / 1280) * 100}%, ${(-effectY / 720) * 100}%)`,
       }}
     >
       <StoryBgEffectLayer effect={effect} />

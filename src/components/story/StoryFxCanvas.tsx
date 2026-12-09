@@ -1327,11 +1327,7 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
       meshY,
       stretch:
         renderer?.mode === 1 && Number.isFinite(renderer?.lengthScale)
-          // Unity's stretched billboard растягивает частицу на
-          // `lengthScale × velocityScale × скорость`. Без `velocityScale`
-          // (у 363 из 376 систем он 0) искры превращались в полосы на весь
-          // экран — пламя «взлетало» до середины кадра вместо нижней кромки.
-          ? Math.abs(renderer?.lengthScale ?? 0) * Math.abs(renderer?.velocityScale ?? 0)
+          ? Math.abs(renderer?.lengthScale ?? 0)
           : 0,
       sizeScaleX,
       sizeScaleY,
@@ -1399,7 +1395,10 @@ function spawnParticle(runtime: RuntimeSystem, age = 0): Particle | null {
   let rotation = spawnValue(system.startRotation, 0);
   if (runtime.stretch > 0) {
     const speedPx = Math.hypot(vx, vy);
-    const length = runtime.stretch * speedPx;
+    // Длину полосы ограничиваем толщиной частицы: у искры 10 px полоса не
+    // должна быть 1500 px (lengthScale 1.5 × скорость 10 юнитов), иначе пламя
+    // растягивается до середины кадра. У слэшей частица толще и длиннее.
+    const length = Math.min(runtime.stretch * speedPx, Math.max(32, baseX * 6));
     if (length > baseY) {
       baseY = length;
       // Квад растягивается по локальной оси Y — разворачиваем её по скорости.
