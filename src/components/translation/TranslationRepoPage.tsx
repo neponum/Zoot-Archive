@@ -11,7 +11,6 @@ import {
   Loader2,
   RefreshCw,
   Search,
-  Users,
   X,
 } from 'lucide-react';
 import { fetchChapterList } from '../../services/storyService';
@@ -469,17 +468,6 @@ export const TranslationRepoPage: React.FC = () => {
             title={tr('Обновить', 'Refresh')}
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/names')}
-            className="flex h-8 items-center gap-1.5 px-2 text-white/50 hover:bg-white/10 hover:text-white"
-            title={tr('Сверка имён', 'Name check')}
-          >
-            <Users className="h-4 w-4" />
-            <span className="hidden text-[11px] uppercase tracking-wider sm:inline">
-              {tr('Имена', 'Names')}
-            </span>
           </button>
           <a
             href={`https://github.com/${REPO}/tree/main/${path}`}

@@ -59,9 +59,6 @@ const LegalPage = React.lazy(() =>
 const StoragePage = React.lazy(() =>
   import('./components/StoragePage').then((m) => ({ default: m.StoragePage }))
 );
-const NamesAuditPage = React.lazy(() =>
-  import('./components/NamesAuditPage').then((m) => ({ default: m.NamesAuditPage }))
-);
 
 /** Нейтральная заглушка на время загрузки чанка — без мигания белым. */
 const RouteFallback = () => <div className="h-full w-full bg-black" />;
@@ -656,7 +653,6 @@ function AppContent() {
             <Route path="/vote" element={<Navigate to="/" replace />} />
             <Route path="/translate" element={<TranslationRepoPage />} />
             <Route path="/translate/*" element={<TranslationRepoPage />} />
-            <Route path="/names" element={<NamesAuditPage />} />
             <Route path="/export" element={<Navigate to="/translate" replace />} />
             <Route path="/integrated-strategies" element={<IntegratedStrategiesPage />} />
             <Route path="/terra" element={<TerraPage />} />

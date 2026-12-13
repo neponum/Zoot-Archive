@@ -273,10 +273,6 @@ for events.
   chapters, so `level_st_*` and `level_main_*` are resolved through the same index.
 - Consumers: `checkScriptExists()` / `fetchStoryScript()` (`src/services/story/storyTreeService.ts`)
   and the translator import flow (`src/components/TranslationInterface.tsx`).
-- Name audit: `python3 scripts/build_names_audit.py` (add `--game-dir` for game-table totals)
-  rebuilds `src/data/namesAudit.json` — operators and NPC labels with ZH, pinyin, EN, the canonical
-  RU name and every RU variant found in the story CSVs. The `/names` page (`NamesAuditPage.tsx`)
-  shows them one per row, flags conflicts and exports edits as JSON; nothing is written back.
 - `npx tsx scripts/verify_translation_paths.ts <path-to-zoot-data>` asserts that every CSV in a
   local clone is still reachable by the loader (must report 0 missing).
 
