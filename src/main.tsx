@@ -3,6 +3,10 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { maybeAutoStartStoryTextSync } from './services/storyTextSync';
+import {
+  applyCachedOperatorNames,
+  refreshOperatorNamesOverlay,
+} from './services/operatorNamesOverlay';
 import { initNativeShell, applyNativeViewport } from './platform/nativeShell';
 import { platform } from './platform';
 import { applySubdomainRedirect } from './utils/subdomains';
@@ -51,14 +55,25 @@ if ('serviceWorker' in navigator && platform.kind === 'web') {
 // если он завис или недоступен, старый HTTP-кэш всё равно должен обновиться.
 startUpdateWatcher();
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+// Русские имена оперативников — часть перевода (zoot-data/operator_names.json).
+// Применяем кэш прошлого захода, затем на короткий таймаут ждём свежий файл:
+// переименование подхватывается без пересборки сайта.
+applyCachedOperatorNames();
 
-// В нативных приложениях сразу начинает докачиваться текст сценариев.
-// На сайте это no-op: 75 МБ без спроса не качаем.
-maybeAutoStartStoryTextSync();
+async function bootstrap() {
+  await refreshOperatorNamesOverlay();
 
-void initNativeShell();
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+
+  // В нативных приложениях сразу начинает докачиваться текст сценариев.
+  // На сайте это no-op: 75 МБ без спроса не качаем.
+  maybeAutoStartStoryTextSync();
+
+  void initNativeShell();
+}
+
+void bootstrap();

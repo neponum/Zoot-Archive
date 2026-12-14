@@ -141,6 +141,16 @@ When modifying code in rhodes.monster, all AI agents **MUST** strictly adhere to
   glows with white/grey equivalents.
 - **WHY**: The author explicitly rejected the global blue as off-brand.
 
+### 14. Site Changes Need Confirmation; Translations Do Not
+- **RULE**: This repository is the site. Never commit or push changes here without the author's
+  explicit confirmation in the current conversation («делай / коммить / пушь»). "It is ready",
+  "it fixes the bug", "it is tiny" and a green `validate:data` → `lint` → `build` are not permission.
+- **EXCEPTION**: Translation content lives in the separate `ZOOT-DATA` repository (story CSV,
+  dossiers, voices, skins, glossary). Commits and pushes there are always allowed and need no
+  approval — it is content work, not a site change.
+- **WHY**: The author controls what reaches the live site; translation data is routine and can ship
+  without a review round.
+
 ## 🛠️ Mandatory Verification Workflow
 
 After every task or code modification, run the following sequential verification:

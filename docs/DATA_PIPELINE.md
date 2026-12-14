@@ -54,11 +54,16 @@ Flat descriptor records for every playable operator (13 scalar fields per record
 > `translation/ru_RU/voices/<operator_id>.csv` (`ruCsvOverlayService.ts`).
 
 ### `operator_names_map.json` (Object, 1249 keys)
-High-speed lookup index built from `operators_database.json`. Five lookup slots per operator:
-`id`, lowercased `id`, normalized id (`amiya` from `char_002_amiya`), Chinese name, and
-alphanumeric-only English name. Additionally a small hardcoded set of Russian aliases
-(`extraAliases` in `scripts/sync_operators.js`) is merged in.
+High-speed lookup index built from `operators_database.json` and the Russian names from
+`neponum/zoot-data` → `translation/ru_RU/operator_names.json` (`{ names: { char_id: "Имя" } }`).
+Five lookup slots per operator: `id`, lowercased `id`, normalized id (`amiya` from
+`char_002_amiya`), Chinese name, and alphanumeric-only English name. Additionally a small
+hardcoded set of Russian aliases (`extraAliases` in `scripts/sync_operators.js`) is merged in.
 - Used by search filters, dossier quick-links, and story dialogue speaker tags.
+- The bundled map is only a fallback: `src/services/operatorNamesOverlay.ts` fetches
+  `operator_names.json` before the first render (cached in localStorage, 800 ms timeout) and
+  replaces `russianName` in every alias. Renaming an operator is therefore a translation edit
+  in `zoot-data` and needs no change in this repository.
 
 ### `operator_birthdays.json` (Object, ~412 keys)
 Компактный индекс дней рождения: `char_id` → `MM-DD` (например `"char_197_poca": "10-31"`).
@@ -129,11 +134,15 @@ mismatch — makes the script exit with a non-zero code and block the build.
 
 ### Operator Name Map Synchronization (`npm run sync:operators`)
 Script: `scripts/sync_operators.js`
-Rebuilds `src/data/operator_names_map.json` directly from `src/data/operators_database.json`.
+Rebuilds `src/data/operator_names_map.json` from `src/data/operators_database.json` and
+`translation/ru_RU/operator_names.json` (`neponum/zoot-data`).
+- Name lookup order: local sibling `../ZOOT-DATA/.../operator_names.json` → jsDelivr →
+  raw.githubusercontent → names already in `operator_names_map.json` (offline fallback).
 - Extracts all lookup aliases and the hardcoded Russian aliases.
 - Adds normalized lowercase keys for instant $O(1)$ search lookups.
-- Overwrites the file in a single write (no `--dry-run`/diff mode and no atomic
-  temp-file swap), so review the resulting diff before committing.
+- Overwrites the file in a single write (no `--dry-run`/diff mode), so review the diff
+  before committing. Needs syncing only when the bundled fallback should catch up with
+  zoot-data — the live site reads the overlay directly.
 
 ### Birthday Index (`npm run sync:birthdays`)
 Script: `scripts/build_birthdays.mjs`
