@@ -141,19 +141,19 @@
     "displayName": "Vina Victoria",
     "englishName": "Vina Victoria",
     "chineseName": "维娜·维多利亚",
-    "russianName": "Сидж (Вина Виктория)"
+    "russianName": "Вина Виктория"
   },
   "siege2": {
     "displayName": "Vina Victoria",
     "englishName": "Vina Victoria",
     "chineseName": "维娜·维多利亚",
-    "russianName": "Сидж (Вина Виктория)"
+    "russianName": "Вина Виктория"
   },
   "vinavictoria": {
     "displayName": "Vina Victoria",
     "englishName": "Vina Victoria",
     "chineseName": "维娜·维多利亚",
-    "russianName": "Сидж (Вина Виктория)"
+    "russianName": "Вина Виктория"
   },
   "char_1020_reed2": {
     "displayName": "Reed the Flame Shadow",
@@ -249,19 +249,19 @@
     "displayName": "Exusiai",
     "englishName": "Exusiai",
     "chineseName": "能天使",
-    "russianName": "Эксузай"
+    "russianName": "Экзусиай"
   },
   "angel": {
     "displayName": "Exusiai",
     "englishName": "Exusiai",
     "chineseName": "能天使",
-    "russianName": "Эксузай"
+    "russianName": "Экзусиай"
   },
   "exusiai": {
     "displayName": "Exusiai",
     "englishName": "Exusiai",
     "chineseName": "能天使",
-    "russianName": "Эксузай"
+    "russianName": "Экзусиай"
   },
   "char_1031_slent2": {
     "displayName": "Silence the Paradigmatic",
@@ -393,55 +393,55 @@
     "displayName": "Blaze the Igniting Spark",
     "englishName": "Blaze the Igniting Spark",
     "chineseName": "烛煌",
-    "russianName": "Чжухуан"
+    "russianName": "Блейз Зажигающая Искра"
   },
   "blaze2": {
     "displayName": "Blaze the Igniting Spark",
     "englishName": "Blaze the Igniting Spark",
     "chineseName": "烛煌",
-    "russianName": "Чжухуан"
+    "russianName": "Блейз Зажигающая Искра"
   },
   "blazetheignitingspark": {
     "displayName": "Blaze the Igniting Spark",
     "englishName": "Blaze the Igniting Spark",
     "chineseName": "烛煌",
-    "russianName": "Чжухуан"
+    "russianName": "Блейз Зажигающая Искра"
   },
   "char_1041_angel2": {
     "displayName": "Exusiai the New Covenant",
     "englishName": "Exusiai the New Covenant",
     "chineseName": "新约能天使",
-    "russianName": "Эксузай Нового Завета"
+    "russianName": "Экзусиай Нового Завета"
   },
   "angel2": {
     "displayName": "Exusiai the New Covenant",
     "englishName": "Exusiai the New Covenant",
     "chineseName": "新约能天使",
-    "russianName": "Эксузай Нового Завета"
+    "russianName": "Экзусиай Нового Завета"
   },
   "exusiaithenewcovenant": {
     "displayName": "Exusiai the New Covenant",
     "englishName": "Exusiai the New Covenant",
     "chineseName": "新约能天使",
-    "russianName": "Эксузай Нового Завета"
+    "russianName": "Экзусиай Нового Завета"
   },
   "char_1042_phatm2": {
     "displayName": "Tragodia",
     "englishName": "Tragodia",
     "chineseName": "酒神",
-    "russianName": "Дионис"
+    "russianName": "Трагодия"
   },
   "phatm2": {
     "displayName": "Tragodia",
     "englishName": "Tragodia",
     "chineseName": "酒神",
-    "russianName": "Дионис"
+    "russianName": "Трагодия"
   },
   "tragodia": {
     "displayName": "Tragodia",
     "englishName": "Tragodia",
     "chineseName": "酒神",
-    "russianName": "Дионис"
+    "russianName": "Трагодия"
   },
   "char_1043_leizi2": {
     "displayName": "Leizi the Thunderbringer",
@@ -537,19 +537,19 @@
     "displayName": "Violet Mizutsune Orchid",
     "englishName": "Violet Mizutsune Orchid",
     "chineseName": "焰狐龙梓兰",
-    "russianName": "Орхидея Пламенная Мидзуцунэ"
+    "russianName": "Орхидея Лиловая Мидзуцунэ"
   },
   "orchd2": {
     "displayName": "Violet Mizutsune Orchid",
     "englishName": "Violet Mizutsune Orchid",
     "chineseName": "焰狐龙梓兰",
-    "russianName": "Орхидея Пламенная Мидзуцунэ"
+    "russianName": "Орхидея Лиловая Мидзуцунэ"
   },
   "violetmizutsuneorchid": {
     "displayName": "Violet Mizutsune Orchid",
     "englishName": "Violet Mizutsune Orchid",
     "chineseName": "焰狐龙梓兰",
-    "russianName": "Орхидея Пламенная Мидзуцунэ"
+    "russianName": "Орхидея Лиловая Мидзуцунэ"
   },
   "char_1050_chen3": {
     "displayName": "Ch'en the Dawnstreak",
@@ -1791,13 +1791,13 @@
     "displayName": "Nymph",
     "englishName": "Nymph",
     "chineseName": "妮芙",
-    "russianName": "Нив"
+    "russianName": "Нимф"
   },
   "nymph": {
     "displayName": "Nymph",
     "englishName": "Nymph",
     "chineseName": "妮芙",
-    "russianName": "Нив"
+    "russianName": "Нимф"
   },
   "char_416_zumama": {
     "displayName": "Eunectes",
@@ -1869,19 +1869,19 @@
     "displayName": "Sankta Miksaparato",
     "englishName": "Sankta Miksaparato",
     "chineseName": "信仰搅拌机",
-    "russianName": "Смеситель Веры"
+    "russianName": "Санкта Миксапарато"
   },
   "rmixer": {
     "displayName": "Sankta Miksaparato",
     "englishName": "Sankta Miksaparato",
     "chineseName": "信仰搅拌机",
-    "russianName": "Смеситель Веры"
+    "russianName": "Санкта Миксапарато"
   },
   "sanktamiksaparato": {
     "displayName": "Sankta Miksaparato",
     "englishName": "Sankta Miksaparato",
     "chineseName": "信仰搅拌机",
-    "russianName": "Смеситель Веры"
+    "russianName": "Санкта Миксапарато"
   },
   "char_4195_radian": {
     "displayName": "Raidian",
@@ -1923,13 +1923,13 @@
     "displayName": "Haruka",
     "englishName": "Haruka",
     "chineseName": "遥",
-    "russianName": "Яо"
+    "russianName": "Харука"
   },
   "haruka": {
     "displayName": "Haruka",
     "englishName": "Haruka",
     "chineseName": "遥",
-    "russianName": "Яо"
+    "russianName": "Харука"
   },
   "char_4204_mantra": {
     "displayName": "Mantra",
@@ -2115,19 +2115,19 @@
     "displayName": "Necrass",
     "englishName": "Necrass",
     "chineseName": "死芒",
-    "russianName": "Смертельный Луч"
+    "russianName": "Некрасс"
   },
   "necras": {
     "displayName": "Necrass",
     "englishName": "Necrass",
     "chineseName": "死芒",
-    "russianName": "Смертельный Луч"
+    "russianName": "Некрасс"
   },
   "necrass": {
     "displayName": "Necrass",
     "englishName": "Necrass",
     "chineseName": "死芒",
-    "russianName": "Смертельный Луч"
+    "russianName": "Некрасс"
   },
   "char_456_ash": {
     "displayName": "Ash",
@@ -2283,19 +2283,19 @@
     "displayName": "Kroos the Keen Glint",
     "englishName": "Kroos the Keen Glint",
     "chineseName": "寒芒克洛丝",
-    "russianName": "Крус Сияющий Взгляд"
+    "russianName": "Кроос Сияющий Взгляд"
   },
   "kroos2": {
     "displayName": "Kroos the Keen Glint",
     "englishName": "Kroos the Keen Glint",
     "chineseName": "寒芒克洛丝",
-    "russianName": "Крус Сияющий Взгляд"
+    "russianName": "Кроос Сияющий Взгляд"
   },
   "kroosthekeenglint": {
     "displayName": "Kroos the Keen Glint",
     "englishName": "Kroos the Keen Glint",
     "chineseName": "寒芒克洛丝",
-    "russianName": "Крус Сияющий Взгляд"
+    "russianName": "Кроос Сияющий Взгляд"
   },
   "char_1022_flwr2": {
     "displayName": "Perfumer the Distilled",
@@ -2319,19 +2319,19 @@
     "displayName": "Hibiscus the Purifier",
     "englishName": "Hibiscus the Purifier",
     "chineseName": "濯尘芙蓉",
-    "russianName": "Гибискус Очистительница"
+    "russianName": "Хибискус Очистительница"
   },
   "hbisc2": {
     "displayName": "Hibiscus the Purifier",
     "englishName": "Hibiscus the Purifier",
     "chineseName": "濯尘芙蓉",
-    "russianName": "Гибискус Очистительница"
+    "russianName": "Хибискус Очистительница"
   },
   "hibiscusthepurifier": {
     "displayName": "Hibiscus the Purifier",
     "englishName": "Hibiscus the Purifier",
     "chineseName": "濯尘芙蓉",
-    "russianName": "Гибискус Очистительница"
+    "russianName": "Хибискус Очистительница"
   },
   "char_1027_greyy2": {
     "displayName": "Greyy the Lightningbearer",
@@ -2583,19 +2583,19 @@
     "displayName": "Projekt Red",
     "englishName": "Projekt Red",
     "chineseName": "红",
-    "russianName": "Проект Ред"
+    "russianName": "Ред"
   },
   "red": {
     "displayName": "Projekt Red",
     "englishName": "Projekt Red",
     "chineseName": "红",
-    "russianName": "Проект Ред"
+    "russianName": "Ред"
   },
   "projektred": {
     "displayName": "Projekt Red",
     "englishName": "Projekt Red",
     "chineseName": "红",
-    "russianName": "Проект Ред"
+    "russianName": "Ред"
   },
   "char_145_prove": {
     "displayName": "Provence",
@@ -3873,13 +3873,13 @@
     "displayName": "Surfer",
     "englishName": "Surfer",
     "chineseName": "寻澜",
-    "russianName": "Сюньлань"
+    "russianName": "Сёрфер"
   },
   "surfer": {
     "displayName": "Surfer",
     "englishName": "Surfer",
     "chineseName": "寻澜",
-    "russianName": "Сюньлань"
+    "russianName": "Сёрфер"
   },
   "char_4054_malist": {
     "displayName": "Minimalist",
@@ -3957,19 +3957,19 @@
     "displayName": "Lucilla",
     "englishName": "Lucilla",
     "chineseName": "海霓",
-    "russianName": "Хайни"
+    "russianName": "Люсилла"
   },
   "haini": {
     "displayName": "Lucilla",
     "englishName": "Lucilla",
     "chineseName": "海霓",
-    "russianName": "Хайни"
+    "russianName": "Люсилла"
   },
   "lucilla": {
     "displayName": "Lucilla",
     "englishName": "Lucilla",
     "chineseName": "海霓",
-    "russianName": "Хайни"
+    "russianName": "Люсилла"
   },
   "char_4081_warmy": {
     "displayName": "Warmy",
@@ -4221,55 +4221,55 @@
     "displayName": "Underflow",
     "englishName": "Underflow",
     "chineseName": "深巡",
-    "russianName": "Шэньсюнь"
+    "russianName": "Андерфлоу"
   },
   "udflow": {
     "displayName": "Underflow",
     "englishName": "Underflow",
     "chineseName": "深巡",
-    "russianName": "Шэньсюнь"
+    "russianName": "Андерфлоу"
   },
   "underflow": {
     "displayName": "Underflow",
     "englishName": "Underflow",
     "chineseName": "深巡",
-    "russianName": "Шэньсюнь"
+    "russianName": "Андерфлоу"
   },
   "char_4139_papyrs": {
     "displayName": "Papyrus",
     "englishName": "Papyrus",
     "chineseName": "莎草",
-    "russianName": "Шацао"
+    "russianName": "Папирус"
   },
   "papyrs": {
     "displayName": "Papyrus",
     "englishName": "Papyrus",
     "chineseName": "莎草",
-    "russianName": "Шацао"
+    "russianName": "Папирус"
   },
   "papyrus": {
     "displayName": "Papyrus",
     "englishName": "Papyrus",
     "chineseName": "莎草",
-    "russianName": "Шацао"
+    "russianName": "Папирус"
   },
   "char_4140_lasher": {
     "displayName": "Sand Reckoner",
     "englishName": "Sand Reckoner",
     "chineseName": "衡沙",
-    "russianName": "Хэнша"
+    "russianName": "Сэнд Реконер"
   },
   "lasher": {
     "displayName": "Sand Reckoner",
     "englishName": "Sand Reckoner",
     "chineseName": "衡沙",
-    "russianName": "Хэнша"
+    "russianName": "Сэнд Реконер"
   },
   "sandreckoner": {
     "displayName": "Sand Reckoner",
     "englishName": "Sand Reckoner",
     "chineseName": "衡沙",
-    "russianName": "Хэнша"
+    "russianName": "Сэнд Реконер"
   },
   "char_4142_laios": {
     "displayName": "Laios",
@@ -4323,13 +4323,13 @@
     "displayName": "Mitm",
     "englishName": "Mitm",
     "chineseName": "渡桥",
-    "russianName": "Дуцяо"
+    "russianName": "Митм"
   },
   "mitm": {
     "displayName": "Mitm",
     "englishName": "Mitm",
     "chineseName": "渡桥",
-    "russianName": "Дуцяо"
+    "russianName": "Митм"
   },
   "char_4148_philae": {
     "displayName": "Philae",
@@ -4371,19 +4371,19 @@
     "displayName": "Figurino",
     "englishName": "Figurino",
     "chineseName": "裁度",
-    "russianName": "Цайду"
+    "russianName": "Фигурино"
   },
   "talr": {
     "displayName": "Figurino",
     "englishName": "Figurino",
     "chineseName": "裁度",
-    "russianName": "Цайду"
+    "russianName": "Фигурино"
   },
   "figurino": {
     "displayName": "Figurino",
     "englishName": "Figurino",
     "chineseName": "裁度",
-    "russianName": "Цайду"
+    "russianName": "Фигурино"
   },
   "char_4162_cathy": {
     "displayName": "Catherine",
@@ -4503,13 +4503,13 @@
     "displayName": "Brigid",
     "englishName": "Brigid",
     "chineseName": "水灯心",
-    "russianName": "Шуй Дэнсинь"
+    "russianName": "Бригид"
   },
   "brigid": {
     "displayName": "Brigid",
     "englishName": "Brigid",
     "chineseName": "水灯心",
-    "russianName": "Шуй Дэнсинь"
+    "russianName": "Бригид"
   },
   "char_4178_alanna": {
     "displayName": "Alanna",
@@ -4665,49 +4665,49 @@
     "displayName": "Matsukiri",
     "englishName": "Matsukiri",
     "chineseName": "松桐",
-    "russianName": "Сунтун"
+    "russianName": "Мацукири"
   },
   "makiri": {
     "displayName": "Matsukiri",
     "englishName": "Matsukiri",
     "chineseName": "松桐",
-    "russianName": "Сунтун"
+    "russianName": "Мацукири"
   },
   "matsukiri": {
     "displayName": "Matsukiri",
     "englishName": "Matsukiri",
     "chineseName": "松桐",
-    "russianName": "Сунтун"
+    "russianName": "Мацукири"
   },
   "char_4203_kichi": {
     "displayName": "Kichisei",
     "englishName": "Kichisei",
     "chineseName": "吉星",
-    "russianName": "Цзисин"
+    "russianName": "Кичисэй"
   },
   "kichi": {
     "displayName": "Kichisei",
     "englishName": "Kichisei",
     "chineseName": "吉星",
-    "russianName": "Цзисин"
+    "russianName": "Кичисэй"
   },
   "kichisei": {
     "displayName": "Kichisei",
     "englishName": "Kichisei",
     "chineseName": "吉星",
-    "russianName": "Цзисин"
+    "russianName": "Кичисэй"
   },
   "char_4207_branch": {
     "displayName": "Веточки",
     "englishName": "Веточки",
     "chineseName": "折桠",
-    "russianName": "Чжэя"
+    "russianName": "Веточки"
   },
   "branch": {
     "displayName": "Веточки",
     "englishName": "Веточки",
     "chineseName": "折桠",
-    "russianName": "Чжэя"
+    "russianName": "Веточки"
   },
   "char_421_crow": {
     "displayName": "La Pluma",
@@ -5187,19 +5187,19 @@
     "displayName": "Bobbing",
     "englishName": "Bobbing",
     "chineseName": "波卜",
-    "russianName": "Бобу"
+    "russianName": "Боббинг"
   },
   "bobb": {
     "displayName": "Bobbing",
     "englishName": "Bobbing",
     "chineseName": "波卜",
-    "russianName": "Бобу"
+    "russianName": "Боббинг"
   },
   "bobbing": {
     "displayName": "Bobbing",
     "englishName": "Bobbing",
     "chineseName": "波卜",
-    "russianName": "Бобу"
+    "russianName": "Боббинг"
   },
   "char_488_buildr": {
     "displayName": "Poncirus",
@@ -6321,31 +6321,31 @@
     "displayName": "Contrail",
     "englishName": "Contrail",
     "chineseName": "云迹",
-    "russianName": "Юньцзи"
+    "russianName": "Контрейл"
   },
   "ctrail": {
     "displayName": "Contrail",
     "englishName": "Contrail",
     "chineseName": "云迹",
-    "russianName": "Юньцзи"
+    "russianName": "Контрейл"
   },
   "contrail": {
     "displayName": "Contrail",
     "englishName": "Contrail",
     "chineseName": "云迹",
-    "russianName": "Юньцзи"
+    "russianName": "Контрейл"
   },
   "char_4208_wintim": {
     "displayName": "Снегурочка",
     "englishName": "Снегурочка",
     "chineseName": "冬时",
-    "russianName": "Дунши"
+    "russianName": "Снегурочка"
   },
   "wintim": {
     "displayName": "Снегурочка",
     "englishName": "Снегурочка",
     "chineseName": "冬时",
-    "russianName": "Дунши"
+    "russianName": "Снегурочка"
   },
   "char_440_pinecn": {
     "displayName": "Pinecone",
@@ -6369,19 +6369,19 @@
     "displayName": "Windscoot",
     "englishName": "Windscoot",
     "chineseName": "骋风",
-    "russianName": "Чэнфэн"
+    "russianName": "Уиндскут"
   },
   "wscoot": {
     "displayName": "Windscoot",
     "englishName": "Windscoot",
     "chineseName": "骋风",
-    "russianName": "Чэнфэн"
+    "russianName": "Уиндскут"
   },
   "windscoot": {
     "displayName": "Windscoot",
     "englishName": "Windscoot",
     "chineseName": "骋风",
-    "russianName": "Чэнфэн"
+    "russianName": "Уиндскут"
   },
   "char_452_bstalk": {
     "displayName": "Beanstalk",
@@ -6537,19 +6537,19 @@
     "displayName": "Hibiscus",
     "englishName": "Hibiscus",
     "chineseName": "芙蓉",
-    "russianName": "Гибискус"
+    "russianName": "Хибискус"
   },
   "hibisc": {
     "displayName": "Hibiscus",
     "englishName": "Hibiscus",
     "chineseName": "芙蓉",
-    "russianName": "Гибискус"
+    "russianName": "Хибискус"
   },
   "hibiscus": {
     "displayName": "Hibiscus",
     "englishName": "Hibiscus",
     "chineseName": "芙蓉",
-    "russianName": "Гибискус"
+    "russianName": "Хибискус"
   },
   "char_121_lava": {
     "displayName": "Lava",
@@ -6591,13 +6591,13 @@
     "displayName": "Kroos",
     "englishName": "Kroos",
     "chineseName": "克洛丝",
-    "russianName": "Крус"
+    "russianName": "Кроос"
   },
   "kroos": {
     "displayName": "Kroos",
     "englishName": "Kroos",
     "chineseName": "克洛丝",
-    "russianName": "Крус"
+    "russianName": "Кроос"
   },
   "char_192_falco": {
     "displayName": "Plume",
@@ -7239,19 +7239,19 @@
     "displayName": "Aegis",
     "englishName": "Aegis",
     "chineseName": "埃癸斯",
-    "russianName": "Эгида"
+    "russianName": "Аэгис"
   },
   "aigis": {
     "displayName": "Aegis",
     "englishName": "Aegis",
     "chineseName": "埃癸斯",
-    "russianName": "Эгида"
+    "russianName": "Аэгис"
   },
   "aegis": {
     "displayName": "Aegis",
     "englishName": "Aegis",
     "chineseName": "埃癸斯",
-    "russianName": "Эгида"
+    "russianName": "Аэгис"
   },
   "char_4219_yukari": {
     "displayName": "Yukari Takeba",
@@ -7396,6 +7396,54 @@
     "englishName": "Talulah",
     "chineseName": "塔露拉",
     "russianName": "Талула"
+  },
+  "char_4152_morphs": {
+    "displayName": "Morpheus",
+    "englishName": "Morpheus",
+    "chineseName": "莫菲丝",
+    "russianName": "Морфей"
+  },
+  "morphs": {
+    "displayName": "Morpheus",
+    "englishName": "Morpheus",
+    "chineseName": "莫菲丝",
+    "russianName": "Морфей"
+  },
+  "morpheus": {
+    "displayName": "Morpheus",
+    "englishName": "Morpheus",
+    "chineseName": "莫菲丝",
+    "russianName": "Морфей"
+  },
+  "char_4240_roland": {
+    "displayName": "Roland",
+    "englishName": "Roland",
+    "chineseName": "罗兰",
+    "russianName": "Роланд"
+  },
+  "roland": {
+    "displayName": "Roland",
+    "englishName": "Roland",
+    "chineseName": "罗兰",
+    "russianName": "Роланд"
+  },
+  "char_4241_renatu": {
+    "displayName": "Renature",
+    "englishName": "Renature",
+    "chineseName": "初旬",
+    "russianName": "Ренатура"
+  },
+  "renatu": {
+    "displayName": "Renature",
+    "englishName": "Renature",
+    "chineseName": "初旬",
+    "russianName": "Ренатура"
+  },
+  "renature": {
+    "displayName": "Renature",
+    "englishName": "Renature",
+    "chineseName": "初旬",
+    "russianName": "Ренатура"
   },
   "снегурочка": {
     "displayName": "Pramanix the Prerita",

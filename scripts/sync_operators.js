@@ -9,7 +9,7 @@ import path from 'path';
  *
  * Порядок поиска имён:
  *   1) локальный сосед ../ZOOT-DATA/translation/ru_RU/operator_names.json (разработка);
- *   2) jsDelivr → raw.githubusercontent (сборка без соседнего репозитория);
+ *   2) raw.githubusercontent → jsDelivr (сборка без соседнего репозитория);
  *   3) имена из уже собранного operator_names_map.json (если сети нет).
  *
  * Сайт в рантайме тоже подтягивает operator_names.json (src/services/operatorNamesOverlay.ts),
@@ -26,8 +26,8 @@ const localNamesPath = path.resolve(
   '../ZOOT-DATA/translation/ru_RU/operator_names.json'
 );
 const NAMES_URLS = [
-  'https://fastly.jsdelivr.net/gh/neponum/zoot-data@main/translation/ru_RU/operator_names.json',
   'https://raw.githubusercontent.com/neponum/zoot-data/main/translation/ru_RU/operator_names.json',
+  'https://fastly.jsdelivr.net/gh/neponum/zoot-data@main/translation/ru_RU/operator_names.json',
 ];
 
 function readJson(file) {

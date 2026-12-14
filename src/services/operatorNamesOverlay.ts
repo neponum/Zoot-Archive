@@ -12,10 +12,10 @@ import { OPERATOR_NAME_MAP } from '../utils/operatorUtils';
  * или недоступный GitHub — показываем то, что уже лежит в бандле.
  */
 
-const CACHE_KEY = 'zoot_operator_names_v1';
+const CACHE_KEY = 'zoot_operator_names_v2';
 const NAMES_URLS = [
-  'https://fastly.jsdelivr.net/gh/neponum/zoot-data@main/translation/ru_RU/operator_names.json',
   'https://raw.githubusercontent.com/neponum/zoot-data/main/translation/ru_RU/operator_names.json',
+  'https://fastly.jsdelivr.net/gh/neponum/zoot-data@main/translation/ru_RU/operator_names.json',
 ];
 
 /** Сколько ждём сеть до первого рендера; дольше — стартуем со вшитыми именами. */
@@ -78,7 +78,7 @@ export async function refreshOperatorNamesOverlay(
   try {
     for (const url of NAMES_URLS) {
       try {
-        const response = await fetch(url, { cache: 'no-cache', signal: controller.signal });
+        const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
         if (!response.ok) continue;
         const data = (await response.json()) as NamesPayload;
         if (!data || !data.names || typeof data.names !== 'object') continue;
