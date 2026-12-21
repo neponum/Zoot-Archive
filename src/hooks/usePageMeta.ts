@@ -108,6 +108,29 @@ function withHumanNames(route: RouteSeo, path: string, isRu: boolean): RouteSeo 
     }
   }
 
+  const chapter = path.match(/^\/story\/([^/]+)$/)
+    ?? path.match(/^\/chapters\/([^/]+)$/);
+  if (chapter) {
+    const code = decodeURIComponent(chapter[1]);
+    const ruName = RU_CHAPTERS[code];
+    const enName = EN_CHAPTERS[code];
+    const ruLabel = ruName || enName;
+    const enLabel = enName;
+    if (isRu ? Boolean(ruLabel) : Boolean(enLabel)) {
+      return {
+        ...route,
+        title: {
+          ru: `«${ruLabel || code}» — сюжет события Arknights`,
+          en: `“${enLabel || code}” — Arknights event story`,
+        },
+        description: {
+          ru: `Сюжет «${ruLabel || code}» (${code}) в Arknights: список глав и сцен, доступные переводы и чтение онлайн в читалке rhodes.monster.`,
+          en: `The “${enLabel || code}” (${code}) event story in Arknights: chapters, scenes, translations and online reading on rhodes.monster.`,
+        },
+      };
+    }
+  }
+
   const scene = path.match(/^\/story\/event\/([^/]+)\/([^/]+)/);
   if (scene) {
     const code = decodeURIComponent(scene[2]);

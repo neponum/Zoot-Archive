@@ -95,6 +95,19 @@ export const STATIC_ROUTE_SEO: Record<string, RouteSeo> = {
     priority: 0.85,
     navLabel: { ru: 'Сетка глав', en: 'Story Grid' },
   },
+  '/story/order': {
+    title: {
+      ru: 'Порядок чтения сюжета Arknights — рекомендованная последовательность',
+      en: 'Arknights reading order — the recommended story sequence',
+    },
+    description: {
+      ru: 'В каком порядке читать сюжет Arknights: основной сюжет и события по рекомендованному гайду, с прогрессом чтения и быстрым переходом к следующей истории в читалке rhodes.monster.',
+      en: 'Which Arknights story to read next: the main story and events in the recommended guide order, with reading progress and a quick jump to the next story in the rhodes.monster reader.',
+    },
+    changefreq: 'weekly',
+    priority: 0.85,
+    navLabel: { ru: 'Порядок чтения', en: 'Reading Order' },
+  },
   '/chapters': {
     title: {
       ru: 'Список глав и событий Arknights — читать онлайн',
@@ -295,6 +308,24 @@ export function resolveRouteSeo(pathname: string): RouteSeo {
         en: `Chapters and scenes of the ${code} event: pick a translation, before/after operation scenes and read in the fullscreen reader.`,
       },
       navLabel: { ru: 'Сюжет', en: 'Story' },
+    };
+  }
+
+  // /story/main_17, /chapters/act55side — страница главы/события
+  const storyChapter = path.match(/^\/story\/([^/]+)$/)
+    ?? path.match(/^\/chapters\/([^/]+)$/);
+  if (storyChapter) {
+    const code = decodeURIComponent(storyChapter[1]);
+    return {
+      title: {
+        ru: `Сюжет ${code} — читалка Arknights`,
+        en: `${code} story — Arknights reader`,
+      },
+      description: {
+        ru: `Глава ${code} в Arknights: синопсис, операции до и после боя и чтение онлайн в читалке rhodes.monster.`,
+        en: `The ${code} chapter in Arknights: synopsis, before/after operation scenes and online reading in the rhodes.monster reader.`,
+      },
+      navLabel: { ru: 'Глава', en: 'Chapter' },
     };
   }
 

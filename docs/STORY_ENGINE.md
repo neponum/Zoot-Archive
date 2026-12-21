@@ -22,8 +22,7 @@ StoryViewerRoute (`/story/*`)
         │     └── Typewriter.tsx (Animated text printing & tag preservation)
         │
         ├── Interactive Overlays:
-        │     ├── ControlsOverlay.tsx (Top bar: settings, log, read status, auto, skip)
-        │     └── SkipControls.tsx (Fast-forward mode banner)
+        │     └── ControlsOverlay.tsx (Top bar: settings, log, read status, auto, skip)
         │
         └── Modals:
               ├── LogModal.tsx (History backlog & jump-to-line)

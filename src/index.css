@@ -468,6 +468,19 @@
   -webkit-mask-image: radial-gradient(ellipse 52% 50% at 50% 50%, #000 58%, rgba(0, 0, 0, 0.55) 78%, transparent 100%);
   mask-image: radial-gradient(ellipse 52% 50% at 50% 50%, #000 58%, rgba(0, 0, 0, 0.55) 78%, transparent 100%);
 }
+/* Плитки-постеры событий без овальной карты (коллабы, свежие главы):
+   картинка целиком, без виньетки и без подписи снизу. */
+.sm-tile.poster .sm-card {
+  aspect-ratio: auto;
+}
+.sm-tile.poster .sm-art {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  -webkit-mask-image: none;
+  mask-image: none;
+  filter: drop-shadow(0 10px 26px rgba(0, 0, 0, 0.9));
+}
 .sm-tile .sm-ti {
   position: absolute;
   left: 50%;
@@ -786,3 +799,31 @@
   top: 18px;
 }
 
+
+
+/* Мерцание букв MONSTER на загрузочном экране (StageLoader и index.html). */
+@keyframes stage-loader-flicker {
+  0%, 100% { opacity: 1; filter: brightness(1.08); }
+  4% { opacity: 0.4; filter: brightness(1.8); }
+  6% { opacity: 1; filter: brightness(1.2); }
+  9% { opacity: 0.62; }
+  11% { opacity: 1; }
+  22% { opacity: 0.85; filter: brightness(1.5); }
+  24% { opacity: 1; filter: brightness(1.08); }
+  45% { opacity: 0.5; filter: brightness(1.9); }
+  47% { opacity: 0.95; }
+  49% { opacity: 0.7; }
+  51% { opacity: 1; }
+  74% { opacity: 0.35; filter: brightness(2.1); }
+  76% { opacity: 0.9; }
+  78% { opacity: 0.55; }
+  80% { opacity: 1; }
+}
+
+.stage-loader-monster {
+  background:
+    radial-gradient(circle at 30% 35%, rgba(255,255,255,0.22), transparent 55%),
+    radial-gradient(circle at 70% 65%, rgba(255,255,255,0.14), transparent 60%),
+    linear-gradient(120deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03));
+  animation: stage-loader-flicker 2.6s steps(1, end) infinite;
+}

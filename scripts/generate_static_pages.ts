@@ -21,6 +21,7 @@ import {
   seoDescription,
   seoTitle,
 } from '../src/config/seo.ts';
+import { STORYMAP_DATA } from '../src/data/storymapData.ts';
 
 const DIST = path.resolve('dist');
 const ORIGIN = 'https://rhodes.monster';
@@ -57,29 +58,61 @@ function replaceMeta(html, attribute, key, value) {
   return html.replace('</head>', `  ${tag}\n  </head>`);
 }
 
-function buildPage(baseHtml, routePath, seo) {
-  const title = seoTitle(seo, true);
-  const description = seoDescription(seo, true);
-  const canonical = `${ORIGIN}${routePath}`;
+interface PageImage {
+  url: string;
+  width: number;
+  height: number;
+  type: string;
+  alt: string;
+}
+
+interface PageMeta {
+  path: string;
+  title: string;
+  description: string;
+  noindex?: boolean;
+  image?: PageImage;
+}
+
+const DEFAULT_OG: PageImage = {
+  url: `${ORIGIN}/og-cover.png`,
+  width: 1200,
+  height: 630,
+  type: 'image/png',
+  alt: 'rhodes.monster — главная страница',
+};
+
+function buildPage(baseHtml, meta: PageMeta) {
+  const title = meta.title;
+  const description = meta.description;
+  const canonical = `${ORIGIN}${meta.path === '/' ? '/' : meta.path}`;
+  const image = meta.image ?? DEFAULT_OG;
 
   let html = baseHtml;
   html = html.replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtml(title)}</title>`);
   html = replaceMeta(html, 'name', 'title', title);
   html = replaceMeta(html, 'name', 'description', description);
-  html = replaceMeta(html, 'name', 'robots', seo.noindex
+  html = replaceMeta(html, 'name', 'robots', meta.noindex
     ? 'noindex, follow'
     : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
   html = replaceMeta(html, 'property', 'og:title', title);
   html = replaceMeta(html, 'property', 'og:description', description);
   html = replaceMeta(html, 'property', 'og:url', canonical);
+  html = replaceMeta(html, 'property', 'og:image', image.url);
+  html = replaceMeta(html, 'property', 'og:image:width', String(image.width));
+  html = replaceMeta(html, 'property', 'og:image:height', String(image.height));
+  html = replaceMeta(html, 'property', 'og:image:type', image.type);
+  html = replaceMeta(html, 'property', 'og:image:alt', image.alt);
   html = replaceMeta(html, 'name', 'twitter:title', title);
   html = replaceMeta(html, 'name', 'twitter:description', description);
+  html = replaceMeta(html, 'name', 'twitter:image', image.url);
+  html = replaceMeta(html, 'name', 'twitter:image:alt', image.alt);
   html = html.replace(
     /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
     `<link rel="canonical" href="${canonical}" />`
   );
 
-  // Видимая текстовая оболочка: заголовок и подзаголовок конкретного раздела.
+  // Видимая (для поисковиков) текстовая оболочка конкретного раздела.
   const shortTitle = title.replace(/\s+—\s+rhodes\.monster$/, '');
   html = html.replace(
     /<h1 class="seo-shell__title" id="seo-title">[\s\S]*?<\/h1>/i,
@@ -91,6 +124,191 @@ function buildPage(baseHtml, routePath, seo) {
   );
 
   return html;
+}
+
+function buildStaticPage(baseHtml, routePath, seo) {
+  return buildPage(baseHtml, {
+    path: routePath,
+    title: seoTitle(seo, true),
+    description: seoDescription(seo, true),
+    noindex: seo.noindex,
+    image: DEFAULT_OG,
+  });
+}
+
+function readJson(relativePath) {
+  return JSON.parse(fs.readFileSync(path.resolve(relativePath), 'utf8'));
+}
+
+function shortText(text, limit = 190) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (clean.length <= limit) return clean;
+  return `${clean.slice(0, limit - 1).replace(/\s+\S*$/, '')}…`;
+}
+
+/**
+ * Под-страницы глав и сцен: у них свой HTML, чтобы соцсети и поисковики
+ * видели правильные title/description и баннер страницы эпизода.
+ */
+function buildStoryPages(baseHtml) {
+  const storyIndex = readJson('public/data/archive/story/index.json');
+  const collab = readJson('public/data/story/collab-chapters.json');
+  const operations = readJson('public/data/archive/story/operations.json');
+  const descriptionsRu = readJson('src/data/storyDescriptionsRu.json');
+  const episodeTitlesRu = readJson('src/data/storyTitlesRu.json').episodes ?? {};
+  const readingOrder = readJson('src/data/readingOrder.json');
+  const orderTitles = {};
+
+  for (const entry of readingOrder.entries ?? []) {
+    if (entry?.type === 'story' && entry.id && entry.title) {
+      orderTitles[entry.id] = entry.title;
+    }
+  }
+
+  const chapters = [];
+  const seen = new Set();
+  for (const category of storyIndex.categories ?? []) {
+    for (const chapter of category?.chapters ?? []) {
+      if (!chapter?.id || seen.has(chapter.id)) continue;
+      seen.add(chapter.id);
+      chapters.push(chapter);
+    }
+  }
+  for (const chapter of collab.chapters ?? []) {
+    if (!chapter?.id || seen.has(chapter.id)) continue;
+    seen.add(chapter.id);
+    chapters.push(chapter);
+  }
+
+  const setByGroup = new Map();
+  for (const set of Object.values(STORYMAP_DATA.sets)) {
+    if (set.group && !setByGroup.has(set.group)) setByGroup.set(set.group, set);
+  }
+
+  const chapterImage = (chapter) => {
+    const id = chapter.id;
+    const alt = orderTitles[id] || chapter.subtitle || chapter.titleMain || id;
+    const localOg = `/assets/story-order/og_${id}.jpg`;
+    if (fs.existsSync(path.resolve('public', localOg.replace(/^\//, '')))) {
+      return {
+        url: `${ORIGIN}${localOg}`,
+        width: 1200,
+        height: 630,
+        type: 'image/jpeg',
+        alt,
+      };
+    }
+    let bgid = setByGroup.get(id)?.bgid ?? '';
+    if (!bgid && chapter.imageSrc) {
+      const match = /\/mixstory\/kv\/kv_([^/]+)\.png/i.exec(chapter.imageSrc);
+      if (match) bgid = `storybg_${match[1]}`;
+    }
+    if (bgid) {
+      return {
+        url: `https://torappu.prts.wiki/assets/mixstory/retrobkg/${bgid}.png`,
+        width: 1660,
+        height: 936,
+        type: 'image/png',
+        alt,
+      };
+    }
+    if (chapter.imageSrc) {
+      const src = /^https?:\/\//i.test(chapter.imageSrc)
+        ? chapter.imageSrc
+        : `${ORIGIN}${chapter.imageSrc.startsWith('/') ? '' : '/'}${chapter.imageSrc}`;
+      return {
+        url: src,
+        width: 1200,
+        height: 630,
+        type: /\.jpe?g$/i.test(src) ? 'image/jpeg' : 'image/png',
+        alt,
+      };
+    }
+    return { ...DEFAULT_OG, alt };
+  };
+
+  const opsByChapter = new Map();
+  for (const [key, scenes] of Object.entries(operations.chapterOperations ?? {})) {
+    const sep = key.indexOf('|');
+    if (sep < 0) continue;
+    const chapterId = key.slice(0, sep);
+    const code = key.slice(sep + 1);
+    if (!opsByChapter.has(chapterId)) opsByChapter.set(chapterId, new Map());
+    opsByChapter.get(chapterId).set(code, scenes ?? {});
+  }
+
+  let chapterPages = 0;
+  let scenePages = 0;
+
+  for (const chapter of chapters) {
+    const id = chapter.id;
+    const titleRu = orderTitles[id] || chapter.subtitle || chapter.titleMain || id;
+    const image = chapterImage(chapter);
+    const descriptionRu = shortText(descriptionsRu[id]);
+    const description = descriptionRu
+      || `Сюжет «${titleRu}» в Arknights: главы, сцены, доступные переводы и чтение онлайн в читалке rhodes.monster.`;
+
+    const chapterLabel = /[«»"]/.test(titleRu) ? titleRu : `«${titleRu}»`;
+    const chapterMeta: PageMeta = {
+      path: `/story/${encodeURIComponent(id)}`,
+      title: `${chapterLabel} — сюжет Arknights — rhodes.monster`,
+      description,
+      image,
+    };
+
+    // Одна и та же страница главы доступна по трём адресам.
+    for (const routePath of [
+      `/story/${id}`,
+      `/story/event/${id}`,
+      `/chapters/${id}`,
+    ]) {
+      writeFile(
+        `${routePath.replace(/^\//, '')}/index.html`,
+        buildPage(baseHtml, { ...chapterMeta, path: routePath })
+      );
+      chapterPages += 1;
+    }
+
+    const opMap = new Map(opsByChapter.get(id) ?? []);
+    for (const ep of chapter.episodes ?? []) {
+      if (!ep?.code) continue;
+      if (!opMap.has(ep.code)) opMap.set(ep.code, {});
+    }
+
+    for (const [code, scenes] of opMap) {
+      const epRu = episodeTitlesRu[`${id}|${code}`];
+      const epLabel = epRu
+        ? (/[«»"]/.test(epRu) ? epRu : `«${epRu}»`)
+        : '';
+      const title = epLabel
+        ? `${epLabel} (${code}) — сцена Arknights — rhodes.monster`
+        : `Сцена ${code} — ${chapterLabel} — rhodes.monster`;
+      const metaBase = {
+        title,
+        description: `Сцена ${epLabel ? `${epLabel} (${code})` : code} из истории ${chapterLabel} в читалке rhodes.monster: диалоги, фон, эффекты и доступные переводы.`,
+        noindex: true,
+        image,
+      };
+      const scenePath = `/story/event/${id}/${code}`;
+      writeFile(
+        `${scenePath.replace(/^\//, '')}/index.html`,
+        buildPage(baseHtml, { ...metaBase, path: scenePath })
+      );
+      scenePages += 1;
+
+      if (scenes?.end) {
+        const endPath = `${scenePath}/end`;
+        writeFile(
+          `${endPath.replace(/^\//, '')}/index.html`,
+          buildPage(baseHtml, { ...metaBase, path: endPath })
+        );
+        scenePages += 1;
+      }
+    }
+  }
+
+  console.log(`[seo] страниц глав: ${chapterPages}, сцен: ${scenePages}`);
 }
 
 function writeFile(relativePath, contents) {
@@ -152,7 +370,7 @@ function main() {
     );
   }
 
-  const escapedIndex = buildPage(baseHtml, '/', STATIC_ROUTE_SEO['/']);
+  const escapedIndex = buildStaticPage(baseHtml, '/', STATIC_ROUTE_SEO['/']);
   fs.writeFileSync(indexPath, escapedIndex);
 
   for (const routePath of PRERENDER_PATHS) {
@@ -161,8 +379,10 @@ function main() {
     // Именно `<раздел>/index.html`, а не `<раздел>.html`: Vercel отдаёт
     // директорию по адресу без слэша сам, и при этом не нужен cleanUrls,
     // который ломал прямую ссылку на файл подтверждения Яндекса.
-    writeFile(`${routePath.replace(/^\//, '')}/index.html`, buildPage(baseHtml, routePath, seo));
+    writeFile(`${routePath.replace(/^\//, '')}/index.html`, buildStaticPage(baseHtml, routePath, seo));
   }
+
+  buildStoryPages(baseHtml);
 
   writeFile(
     'version.json',

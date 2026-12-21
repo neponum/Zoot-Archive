@@ -62,7 +62,7 @@
 
 Использование `/api/proxy` в коде: `audioManager`, `operatorService`,
 `operatorVoiceService`, `storyTreeService`, `imageFallback` (5 точек).
-Прямых `fetch('/data/...')` — 5 (App, MainThemeStoryView ×3, CsvExportPage).
+Прямых `fetch('/data/...')` — 4 (App, MainThemeStoryView ×3).
 
 ---
 
@@ -343,7 +343,7 @@ back не выкидывает из приложения.
 | `src/services/operatorVoiceService.ts` | убрать `/api/proxy`, нативные ссылки |
 | `src/services/audioManager.ts` | источник файла через платформу |
 | `src/lib/imageFallback.ts` | fallback-цепочка без веб-прокси в приложениях |
-| `src/App.tsx`, `MainThemeStoryView.tsx`, `CsvExportPage.tsx` | `platform.dataUrl` вместо `/data/...` |
+| `src/App.tsx`, `MainThemeStoryView.tsx` | `platform.dataUrl` вместо `/data/...` |
 | `vite.config.ts` | PWA только для веб-сборки |
 | `src-tauri/*` | конфиг, capabilities, иконки, updater |
 | `android/*` | Capacitor-проект, gradle, keystore |

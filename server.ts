@@ -104,6 +104,7 @@ async function startServer() {
       // `extensions` нужен, чтобы локальный сервер, как и Vercel, отдавал
       // статические разделы из `dist/operators.html`, а не общий index.html.
       extensions: ['html'],
+      redirect: false,
       setHeaders(res, filePath) {
         if (filePath.endsWith('.html')) {
           res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -115,10 +116,27 @@ async function startServer() {
       },
     }));
     app.get('*', (req, res) => {
-      // SPA-фолбэк: глубокие ссылки отдают оболочку приложения. Её нельзя
-      // кэшировать надолго, иначе после деплоя пользователь застрянет на
-      // старой версии.
+      // SPA-фолбэк: глубокие ссылки отдают оболочку приложения. Если для
+      // маршрута собрана отдельная HTML-страница (глава, событие, сцена) —
+      // отдаём её, чтобы соцсети и поисковики получили свои title/OG-баннер.
+      // Кэшировать надолго нельзя, иначе после деплоя пользователь застрянет
+      // на старой версии.
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      let requestPath = req.path;
+      try {
+        requestPath = decodeURIComponent(requestPath);
+      } catch {
+        /* оставляем как есть */
+      }
+      if (requestPath && requestPath !== '/') {
+        const candidate = path.resolve(distPath, `.${requestPath}`, 'index.html');
+        const insideDist = candidate === path.join(distPath, 'index.html')
+          || candidate.startsWith(distPath + path.sep);
+        if (insideDist && fs.existsSync(candidate)) {
+          res.sendFile(candidate);
+          return;
+        }
+      }
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

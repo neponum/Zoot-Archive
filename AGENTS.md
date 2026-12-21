@@ -33,11 +33,13 @@ For exhaustive subsystem specifications, consult the dedicated manuals in the `d
 | :--- | :--- | :--- |
 | `/` | `MonsterTextStage` | Главный экран: эмблема, слово MONSTER, меню, подвал с правовыми ссылками. Меню: слева от эмблемы — оперативники и терминал, справа — терра и перевод. Разделы «архив» и «соцсеть» сняты (2026-11-18); каталог ссылок сохранён в `docs/archive-links.backup.json` |
 | `/terminal` | `MonsterTextStage` | Экран терминала (тот же главный экран, свой адрес) |
-| `/story` | `StoryTimelinePage` → `StoryTimelineView` | Таймлайн историй: 14 настоящих Story Line игры (MS, RL, UR, LA, KJ, SI, KA, SU, RH, Æ, LE, TA, ST, TS), деталь главы с реальным синопсисом |
+| `/story` | `StoryMapRoute` → `MainThemeStoryView` | Таймлайн историй: 14 настоящих Story Line игры (MS, RL, UR, LA, KJ, SI, KA, SU, RH, Æ, LE, TA, ST, TS), деталь главы с реальным синопсисом |
 | `/story/map`, `/maps` | `StoryMapRoute` | Карта сюжета (timeline) |
 | `/story/grid`, `/grid` | `StoryMapRoute` | Сетка глав по годам |
 | `/story/grid/lines` | `StoryMapRoute` | Сетка глав по сюжетным линиям |
+| `/story/order` | `StoryMapRoute` | Порядок чтения: 96 историй и 147 видео в том же порядке, что у `arknights.timo.beer` |
 | `/chapters` | `ChapterSelector` | Полный список глав с поиском и переводом (прежний экран истории) |
+| `/chapters/:eventId` | `ChapterSelector` | Страница конкретного события (в т.ч. коллабов, которых нет в карте) |
 | `/event/:eventId` | `ChapterSelector` | Deep link to a specific event story collection |
 | `/operators` | `OperatorArchivePage` → `OperatorArchiveView` | Архив оперативников: полароид-сетка 441 оперативника, фильтр по классу, поиск |
 | `/operators/:operatorId` | `OperatorArchivePage` → `OperatorArchiveView` | Досье оперативника (deep link): file / voice / records / skins |

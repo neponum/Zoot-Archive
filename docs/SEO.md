@@ -29,13 +29,23 @@ dist/disclaimer/index.html
 dist/takedown/index.html
 ```
 
-В каждой — свой `title`, `description`, `canonical`, Open Graph и видимая
-текстовая оболочка. В `vercel.json` для этих путей прописаны явные rewrites
-на `index.html`, поэтому они открываются как `/operators`, `/story/map` и
-т.д. `cleanUrls` намеренно выключен: иначе Vercel убирает `.html` и ломает
-прямую ссылку на файл подтверждения Яндекса. Глубокие ссылки
-(`/operators/char_002_amiya`, `/story/event/...`) по-прежнему отдают общий
-`index.html`, а мета обновляет `usePageMeta` уже в браузере.
+В каждой — свой `title`, `description`, `canonical`, Open Graph и скрытая
+текстовая оболочка для поисковиков. В `vercel.json` для этих путей прописаны
+явные rewrites на `index.html`, поэтому они открываются как `/operators`,
+`/story/map` и т.д. `cleanUrls` намеренно выключен: иначе Vercel убирает
+`.html` и ломает прямую ссылку на файл подтверждения Яндекса.
+
+После сборки также пекутся страницы глав и сцен:
+`dist/story/<chapter>/index.html`, `dist/story/event/<chapter>/index.html`,
+`dist/chapters/<chapter>/index.html` и
+`dist/story/event/<chapter>/<operation>[/end]/index.html`. Им соответствуют
+динамические rewrites с параметрами (`/story/:chapter` →
+`/story/:chapter/index.html` и т.д.). Благодаря этому ссылка на главу или
+эпизод в соцсети показывает свой `og:title`/`og:description` и баннер
+страницы (`storybg_*` с torappu или локальный `og_<id>.jpg`), а не общую
+обложку. Глубокие ссылки без отдельной страницы (`/operators/char_002_amiya`,
+старые `/story?chapter=...`) по-прежнему отдают общий `index.html`, а мета
+обновляет `usePageMeta` уже в браузере.
 
 ### Мета при переходах внутри SPA
 
@@ -64,9 +74,20 @@ dist/takedown/index.html
 
 ### Соцсети и превью
 
-`public/og-cover.png` — обложка 1200×630. Она используется в `og:image`
-и `twitter:image`; раньше там был квадратный значок 512×512, который
-обрезался в превью.
+`public/og-cover.png` — обложка 1200×630 с главным экраном (тёмный фон,
+эмблема Rhodes Island и буквы MONSTER). Она используется в `og:image`
+и `twitter:image` для главной и разделов без своего баннера. Для глав и
+сцен `generate_static_pages.ts` подставляет баннер страницы: `storybg_*`
+(`torappu.prts.wiki`) либо локальные `public/assets/story-order/og_<id>.jpg`
+для событий без игрового `storybg_*`.
+
+### Загрузочный экран
+
+Статическая оболочка `index.html` и `StageLoader` показывают не текстовую
+заглушку, а главный экран: эмблему, меню, подвал и буквы MONSTER с
+мерцанием (`public/stage-loader.css`, `public/assets/monster_mask.svg`,
+`public/assets/monster_knockout.svg`). Тот же экран используется как
+`Suspense`-фолбэк, пока грузится код раздела.
 
 ## 2. Что сделать вручную
 
@@ -158,3 +179,5 @@ curl -s https://rhodes.monster/version.json
 - `scripts/generate_static_pages.ts` — статические HTML, sitemap, version.json.
 - `index.html` — базовая мета и статическая оболочка.
 - `public/robots.txt`, `public/og-cover.png`.
+- `public/stage-loader.css`, `public/assets/monster_mask.svg`, `public/assets/monster_knockout.svg` — загрузочный экран.
+- `public/assets/story-order/og_<id>.jpg` — баннеры для соцсетей у событий без `storybg_*`.

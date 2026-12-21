@@ -1,0 +1,851 @@
+{
+ "generatedAt": "2026-12-14T16:23:55.227Z",
+ "chapters": [
+  {
+   "id": "act17d0",
+   "year": 3,
+   "titleMain": "Операция «Ориджиниумная пыль»",
+   "subtitle": "Операция «Ориджиниумная пыль»",
+   "imageSrc": "/assets/story-order/bg_act17d0.webp",
+   "logoUrl": "",
+   "startStoryTxt": "activities/act17d0/level_act17d0_st01",
+   "synopsisLines": [],
+   "episodes": [
+    {
+     "code": "OD-ST-1",
+     "name": "拉马克行动",
+     "tag": "Interlude",
+     "storyTxt": "activities/act17d0/level_act17d0_st01"
+    },
+    {
+     "code": "OD-1",
+     "name": "外勤记录",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_01_beg"
+    },
+    {
+     "code": "OD-1",
+     "name": "外勤记录",
+     "tag": "After Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_01_end"
+    },
+    {
+     "code": "OD-2",
+     "name": "扩大防守范围",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_02_beg"
+    },
+    {
+     "code": "OD-2",
+     "name": "扩大防守范围",
+     "tag": "After Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_02_end"
+    },
+    {
+     "code": "OD-3",
+     "name": "安全屋攻防战",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_03_beg"
+    },
+    {
+     "code": "OD-3",
+     "name": "安全屋攻防战",
+     "tag": "After Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_03_end"
+    },
+    {
+     "code": "OD-5",
+     "name": "物资回收计划",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_05_beg"
+    },
+    {
+     "code": "OD-5",
+     "name": "物资回收计划",
+     "tag": "After Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_05_end"
+    },
+    {
+     "code": "OD-6",
+     "name": "领主宅邸攻防战",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_06_beg"
+    },
+    {
+     "code": "OD-6",
+     "name": "领主宅邸攻防战",
+     "tag": "After Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_06_end"
+    },
+    {
+     "code": "OD-ST-2",
+     "name": "一场葬礼",
+     "tag": "Interlude",
+     "storyTxt": "activities/act17d0/level_act17d0_st02"
+    },
+    {
+     "code": "OD-7",
+     "name": "地堡防线",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_07_beg"
+    },
+    {
+     "code": "OD-7",
+     "name": "地堡防线",
+     "tag": "After Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_07_end"
+    },
+    {
+     "code": "OD-8",
+     "name": "渗透作战",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_08_beg"
+    },
+    {
+     "code": "OD-8",
+     "name": "渗透作战",
+     "tag": "After Operation",
+     "storyTxt": "activities/act17d0/level_act17d0_08_end"
+    },
+    {
+     "code": "OD-ST-3",
+     "name": "行走于大地之上",
+     "tag": "Interlude",
+     "storyTxt": "activities/act17d0/level_act17d0_st03"
+    }
+   ]
+  },
+  {
+   "id": "act13mini",
+   "year": 4,
+   "titleMain": "Давно не виделись",
+   "subtitle": "Давно не виделись",
+   "imageSrc": "/assets/story-order/bg_act13mini.webp",
+   "logoUrl": "",
+   "startStoryTxt": "activities/act13mini/level_act13mini_st01",
+   "synopsisLines": [],
+   "episodes": [
+    {
+     "code": "",
+     "name": "向左向右",
+     "tag": "Interlude",
+     "storyTxt": "activities/act13mini/level_act13mini_st01"
+    },
+    {
+     "code": "",
+     "name": "隔墙有你",
+     "tag": "Interlude",
+     "storyTxt": "activities/act13mini/level_act13mini_st02"
+    },
+    {
+     "code": "",
+     "name": "扬尼与我",
+     "tag": "Interlude",
+     "storyTxt": "activities/act13mini/level_act13mini_st03"
+    },
+    {
+     "code": "",
+     "name": "告别时刻",
+     "tag": "Interlude",
+     "storyTxt": "activities/act13mini/level_act13mini_st04"
+    },
+    {
+     "code": "",
+     "name": "一次重逢",
+     "tag": "Interlude",
+     "storyTxt": "activities/act13mini/level_act13mini_st05"
+    },
+    {
+     "code": "",
+     "name": "别太紧张",
+     "tag": "Interlude",
+     "storyTxt": "activities/act13mini/level_act13mini_st06"
+    }
+   ]
+  },
+  {
+   "id": "act24side",
+   "year": 5,
+   "titleMain": "Шквал к пламени",
+   "subtitle": "Шквал к пламени",
+   "imageSrc": "/assets/story-order/bg_act24side.webp",
+   "logoUrl": "",
+   "startStoryTxt": "activities/act24side/level_act24side_st01",
+   "synopsisLines": [],
+   "episodes": [
+    {
+     "code": "CF-ST-1",
+     "name": "噩梦",
+     "tag": "Interlude",
+     "storyTxt": "activities/act24side/level_act24side_st01"
+    },
+    {
+     "code": "CF-TR-1",
+     "name": "来袭！天空的王者！",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act24side/level_act24side_tr01_beg"
+    },
+    {
+     "code": "CF-TR-1",
+     "name": "来袭！天空的王者！",
+     "tag": "After Operation",
+     "storyTxt": "activities/act24side/level_act24side_tr01_end"
+    },
+    {
+     "code": "CF-2",
+     "name": "坚硬磐石",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act24side/level_act24side_02_beg"
+    },
+    {
+     "code": "CF-2",
+     "name": "坚硬磐石",
+     "tag": "After Operation",
+     "storyTxt": "activities/act24side/level_act24side_02_end"
+    },
+    {
+     "code": "CF-3",
+     "name": "迎头痛击",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act24side/level_act24side_03_beg"
+    },
+    {
+     "code": "CF-4",
+     "name": "破空的飞羽",
+     "tag": "After Operation",
+     "storyTxt": "activities/act24side/level_act24side_04_end"
+    },
+    {
+     "code": "CF-ST-2",
+     "name": "林昏焰明",
+     "tag": "Interlude",
+     "storyTxt": "activities/act24side/level_act24side_st02"
+    },
+    {
+     "code": "CF-5",
+     "name": "野蛮肇事者",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act24side/level_act24side_05_beg"
+    },
+    {
+     "code": "CF-5",
+     "name": "野蛮肇事者",
+     "tag": "After Operation",
+     "storyTxt": "activities/act24side/level_act24side_05_end"
+    },
+    {
+     "code": "CF-6",
+     "name": "禁飞区",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act24side/level_act24side_06_beg"
+    },
+    {
+     "code": "CF-6",
+     "name": "禁飞区",
+     "tag": "After Operation",
+     "storyTxt": "activities/act24side/level_act24side_06_end"
+    },
+    {
+     "code": "CF-7",
+     "name": "锥心之刺",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act24side/level_act24side_07_beg"
+    },
+    {
+     "code": "CF-7",
+     "name": "锥心之刺",
+     "tag": "After Operation",
+     "storyTxt": "activities/act24side/level_act24side_07_end"
+    },
+    {
+     "code": "CF-8",
+     "name": "奸诈者必自食恶果",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act24side/level_act24side_08_beg"
+    },
+    {
+     "code": "CF-8",
+     "name": "奸诈者必自食恶果",
+     "tag": "After Operation",
+     "storyTxt": "activities/act24side/level_act24side_08_end"
+    },
+    {
+     "code": "CF-9",
+     "name": "决战！燃烧的狩魂！",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act24side/level_act24side_09_beg"
+    },
+    {
+     "code": "CF-9",
+     "name": "决战！燃烧的狩魂！",
+     "tag": "After Operation",
+     "storyTxt": "activities/act24side/level_act24side_09_end"
+    },
+    {
+     "code": "CF-ST-3",
+     "name": "晨曦",
+     "tag": "Interlude",
+     "storyTxt": "activities/act24side/level_act24side_st03"
+    }
+   ]
+  },
+  {
+   "id": "act32side",
+   "year": 6,
+   "titleMain": "Операция «Сияющий наконечник»",
+   "subtitle": "Операция «Сияющий наконечник»",
+   "imageSrc": "/assets/story-order/bg_act32side.webp",
+   "logoUrl": "",
+   "startStoryTxt": "activities/act32side/level_act32side_st01",
+   "synopsisLines": [],
+   "episodes": [
+    {
+     "code": "CR-ST-1",
+     "name": "特别参观通道",
+     "tag": "Interlude",
+     "storyTxt": "activities/act32side/level_act32side_st01"
+    },
+    {
+     "code": "CR-1",
+     "name": "城市主题展",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act32side/level_act32side_01_beg"
+    },
+    {
+     "code": "CR-1",
+     "name": "城市主题展",
+     "tag": "After Operation",
+     "storyTxt": "activities/act32side/level_act32side_01_end"
+    },
+    {
+     "code": "CR-2",
+     "name": "不对称庭园",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act32side/level_act32side_02_beg"
+    },
+    {
+     "code": "CR-2",
+     "name": "不对称庭园",
+     "tag": "After Operation",
+     "storyTxt": "activities/act32side/level_act32side_02_end"
+    },
+    {
+     "code": "CR-3",
+     "name": "假面舞池",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act32side/level_act32side_03_beg"
+    },
+    {
+     "code": "CR-3",
+     "name": "假面舞池",
+     "tag": "After Operation",
+     "storyTxt": "activities/act32side/level_act32side_03_end"
+    },
+    {
+     "code": "CR-4",
+     "name": "非传统艺术空间",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act32side/level_act32side_04_beg"
+    },
+    {
+     "code": "CR-4",
+     "name": "非传统艺术空间",
+     "tag": "After Operation",
+     "storyTxt": "activities/act32side/level_act32side_04_end"
+    },
+    {
+     "code": "CR-5",
+     "name": "消防通道",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act32side/level_act32side_05_beg"
+    },
+    {
+     "code": "CR-5",
+     "name": "消防通道",
+     "tag": "After Operation",
+     "storyTxt": "activities/act32side/level_act32side_05_end"
+    },
+    {
+     "code": "CR-6",
+     "name": "反艺术运动",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act32side/level_act32side_06_beg"
+    },
+    {
+     "code": "CR-6",
+     "name": "反艺术运动",
+     "tag": "After Operation",
+     "storyTxt": "activities/act32side/level_act32side_06_end"
+    },
+    {
+     "code": "CR-ST-2",
+     "name": "策展人会客厅",
+     "tag": "Interlude",
+     "storyTxt": "activities/act32side/level_act32side_st02"
+    },
+    {
+     "code": "CR-7",
+     "name": "安全出口",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act32side/level_act32side_07_beg"
+    },
+    {
+     "code": "CR-7",
+     "name": "安全出口",
+     "tag": "After Operation",
+     "storyTxt": "activities/act32side/level_act32side_07_end"
+    },
+    {
+     "code": "CR-8",
+     "name": "一跃而下",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act32side/level_act32side_08_beg"
+    },
+    {
+     "code": "CR-8",
+     "name": "一跃而下",
+     "tag": "After Operation",
+     "storyTxt": "activities/act32side/level_act32side_08_end"
+    },
+    {
+     "code": "CR-ST-3",
+     "name": "艺术馆餐厅",
+     "tag": "Interlude",
+     "storyTxt": "activities/act32side/level_act32side_st03"
+    }
+   ]
+  },
+  {
+   "id": "act36side",
+   "year": 6,
+   "titleMain": "Вкусно на Терре",
+   "subtitle": "Вкусно на Терре",
+   "imageSrc": "/assets/story-order/bg_act36side.webp",
+   "logoUrl": "",
+   "startStoryTxt": "activities/act36side/level_act36side_01_beg",
+   "synopsisLines": [],
+   "episodes": [
+    {
+     "code": "DT-1",
+     "name": "源石虫农家乐",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act36side/level_act36side_01_beg"
+    },
+    {
+     "code": "DT-1",
+     "name": "源石虫农家乐",
+     "tag": "After Operation",
+     "storyTxt": "activities/act36side/level_act36side_01_end"
+    },
+    {
+     "code": "DT-2",
+     "name": "雨林解毒炖汤",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act36side/level_act36side_02_beg"
+    },
+    {
+     "code": "DT-2",
+     "name": "雨林解毒炖汤",
+     "tag": "After Operation",
+     "storyTxt": "activities/act36side/level_act36side_02_end"
+    },
+    {
+     "code": "DT-3",
+     "name": "黄金萝卜",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act36side/level_act36side_03_beg"
+    },
+    {
+     "code": "DT-3",
+     "name": "黄金萝卜",
+     "tag": "After Operation",
+     "storyTxt": "activities/act36side/level_act36side_03_end"
+    },
+    {
+     "code": "DT-4",
+     "name": "烤串与预言",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act36side/level_act36side_04_beg"
+    },
+    {
+     "code": "DT-4",
+     "name": "烤串与预言",
+     "tag": "After Operation",
+     "storyTxt": "activities/act36side/level_act36side_04_end"
+    },
+    {
+     "code": "DT-5",
+     "name": "会饮图",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act36side/level_act36side_05_beg"
+    },
+    {
+     "code": "DT-5",
+     "name": "会饮图",
+     "tag": "After Operation",
+     "storyTxt": "activities/act36side/level_act36side_05_end"
+    },
+    {
+     "code": "DT-6",
+     "name": "海鲜拼盘",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act36side/level_act36side_06_beg"
+    },
+    {
+     "code": "DT-6",
+     "name": "海鲜拼盘",
+     "tag": "After Operation",
+     "storyTxt": "activities/act36side/level_act36side_06_end"
+    },
+    {
+     "code": "DT-7",
+     "name": "健康零食",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act36side/level_act36side_07_beg"
+    },
+    {
+     "code": "DT-7",
+     "name": "健康零食",
+     "tag": "After Operation",
+     "storyTxt": "activities/act36side/level_act36side_07_end"
+    },
+    {
+     "code": "DT-8",
+     "name": "罗德岛大食堂",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act36side/level_act36side_08_beg"
+    },
+    {
+     "code": "DT-8",
+     "name": "罗德岛大食堂",
+     "tag": "After Operation",
+     "storyTxt": "activities/act36side/level_act36side_08_end"
+    }
+   ]
+  },
+  {
+   "id": "act45side",
+   "year": 7,
+   "titleMain": "Безмятежный лунатизм",
+   "subtitle": "Безмятежный лунатизм",
+   "imageSrc": "/assets/story-order/bg_act45side.webp",
+   "logoUrl": "",
+   "startStoryTxt": "activities/act45side/level_act45side_st01",
+   "synopsisLines": [],
+   "episodes": [
+    {
+     "code": "SS-ST-1",
+     "name": "路口的红绿灯",
+     "tag": "Interlude",
+     "storyTxt": "activities/act45side/level_act45side_st01"
+    },
+    {
+     "code": "SS-1",
+     "name": "花格窗边的梦想",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act45side/level_act45side_01_beg"
+    },
+    {
+     "code": "SS-1",
+     "name": "花格窗边的梦想",
+     "tag": "After Operation",
+     "storyTxt": "activities/act45side/level_act45side_01_end"
+    },
+    {
+     "code": "SS-2",
+     "name": "寂静长廊的两端",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act45side/level_act45side_02_beg"
+    },
+    {
+     "code": "SS-2",
+     "name": "寂静长廊的两端",
+     "tag": "After Operation",
+     "storyTxt": "activities/act45side/level_act45side_02_end"
+    },
+    {
+     "code": "SS-3",
+     "name": "音乐室内的光芒",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act45side/level_act45side_03_beg"
+    },
+    {
+     "code": "SS-3",
+     "name": "音乐室内的光芒",
+     "tag": "After Operation",
+     "storyTxt": "activities/act45side/level_act45side_03_end"
+    },
+    {
+     "code": "SS-4",
+     "name": "名为客房区的迷宫",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act45side/level_act45side_04_beg"
+    },
+    {
+     "code": "SS-4",
+     "name": "名为客房区的迷宫",
+     "tag": "After Operation",
+     "storyTxt": "activities/act45side/level_act45side_04_end"
+    },
+    {
+     "code": "SS-5",
+     "name": "通往舞会的邀请函",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act45side/level_act45side_05_beg"
+    },
+    {
+     "code": "SS-5",
+     "name": "通往舞会的邀请函",
+     "tag": "After Operation",
+     "storyTxt": "activities/act45side/level_act45side_05_end"
+    },
+    {
+     "code": "SS-6",
+     "name": "回声飘荡的大厅",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act45side/level_act45side_06_beg"
+    },
+    {
+     "code": "SS-6",
+     "name": "回声飘荡的大厅",
+     "tag": "After Operation",
+     "storyTxt": "activities/act45side/level_act45side_06_end"
+    },
+    {
+     "code": "SS-7",
+     "name": "永恒绚烂的藏品",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act45side/level_act45side_07_beg"
+    },
+    {
+     "code": "SS-7",
+     "name": "永恒绚烂的藏品",
+     "tag": "After Operation",
+     "storyTxt": "activities/act45side/level_act45side_07_end"
+    },
+    {
+     "code": "SS-8",
+     "name": "童话的开场",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act45side/level_act45side_08_beg"
+    },
+    {
+     "code": "SS-8",
+     "name": "童话的开场",
+     "tag": "After Operation",
+     "storyTxt": "activities/act45side/level_act45side_08_end"
+    }
+   ]
+  },
+  {
+   "id": "act50side",
+   "year": 8,
+   "titleMain": "Лазурный гром в пене теней",
+   "subtitle": "Лазурный гром в пене теней",
+   "imageSrc": "/assets/story-order/bg_act50side.webp",
+   "logoUrl": "",
+   "startStoryTxt": "activities/act50side/level_act50side_st01",
+   "synopsisLines": [],
+   "episodes": [
+    {
+     "code": "TD-ST-1",
+     "name": "风沙渐起",
+     "tag": "Interlude",
+     "storyTxt": "activities/act50side/level_act50side_st01"
+    },
+    {
+     "code": "TD-1",
+     "name": "硬壳下的胆小鬼",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act50side/level_act50side_01_beg"
+    },
+    {
+     "code": "TD-1",
+     "name": "硬壳下的胆小鬼",
+     "tag": "After Operation",
+     "storyTxt": "activities/act50side/level_act50side_01_end"
+    },
+    {
+     "code": "TD-2",
+     "name": "还我锅来！",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act50side/level_act50side_02_beg"
+    },
+    {
+     "code": "TD-2",
+     "name": "还我锅来！",
+     "tag": "After Operation",
+     "storyTxt": "activities/act50side/level_act50side_02_end"
+    },
+    {
+     "code": "TD-3",
+     "name": "不能掉以轻心",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act50side/level_act50side_03_beg"
+    },
+    {
+     "code": "TD-3",
+     "name": "不能掉以轻心",
+     "tag": "After Operation",
+     "storyTxt": "activities/act50side/level_act50side_03_end"
+    },
+    {
+     "code": "TD-4",
+     "name": "赤雪之兆",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act50side/level_act50side_04_beg"
+    },
+    {
+     "code": "TD-4",
+     "name": "赤雪之兆",
+     "tag": "After Operation",
+     "storyTxt": "activities/act50side/level_act50side_04_end"
+    },
+    {
+     "code": "TD-5",
+     "name": "只能成功，不能失败",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act50side/level_act50side_05_beg"
+    },
+    {
+     "code": "TD-5",
+     "name": "只能成功，不能失败",
+     "tag": "After Operation",
+     "storyTxt": "activities/act50side/level_act50side_05_end"
+    },
+    {
+     "code": "TD-6",
+     "name": "来自过去的亡魂",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act50side/level_act50side_06_beg"
+    },
+    {
+     "code": "TD-6",
+     "name": "来自过去的亡魂",
+     "tag": "After Operation",
+     "storyTxt": "activities/act50side/level_act50side_06_end"
+    },
+    {
+     "code": "TD-7",
+     "name": "为什么全是死脑筋？",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act50side/level_act50side_07_beg"
+    },
+    {
+     "code": "TD-7",
+     "name": "为什么全是死脑筋？",
+     "tag": "After Operation",
+     "storyTxt": "activities/act50side/level_act50side_07_end"
+    },
+    {
+     "code": "TD-8",
+     "name": "宿命流转，苍霆激荡",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act50side/level_act50side_08_beg"
+    },
+    {
+     "code": "TD-8",
+     "name": "宿命流转，苍霆激荡",
+     "tag": "After Operation",
+     "storyTxt": "activities/act50side/level_act50side_08_end"
+    },
+    {
+     "code": "TD-ST-2",
+     "name": "幻梦终醒，猎魂不息",
+     "tag": "Interlude",
+     "storyTxt": "activities/act50side/level_act50side_st02"
+    }
+   ]
+  },
+  {
+   "id": "act54side",
+   "year": 8,
+   "titleMain": "Луна на воде",
+   "subtitle": "Луна на воде",
+   "imageSrc": "/assets/story-order/bg_act54side.webp",
+   "logoUrl": "",
+   "startStoryTxt": "activities/act54side/level_act54side_st01",
+   "synopsisLines": [],
+   "episodes": [
+    {
+     "code": "SR-ST-1",
+     "name": "月落",
+     "tag": "Interlude",
+     "storyTxt": "activities/act54side/level_act54side_st01"
+    },
+    {
+     "code": "SR-1",
+     "name": "月出",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act54side/level_act54side_01_beg"
+    },
+    {
+     "code": "SR-2",
+     "name": "月涌",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act54side/level_act54side_02_beg"
+    },
+    {
+     "code": "SR-3",
+     "name": "月晕",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act54side/level_act54side_03_beg"
+    },
+    {
+     "code": "SR-4",
+     "name": "月移",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act54side/level_act54side_04_beg"
+    },
+    {
+     "code": "SR-5",
+     "name": "月斜",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act54side/level_act54side_05_beg"
+    },
+    {
+     "code": "SR-6",
+     "name": "月蚀",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act54side/level_act54side_06_beg"
+    },
+    {
+     "code": "SR-6",
+     "name": "月蚀",
+     "tag": "After Operation",
+     "storyTxt": "activities/act54side/level_act54side_06_end"
+    },
+    {
+     "code": "SR-7",
+     "name": "月悬",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act54side/level_act54side_07_beg"
+    },
+    {
+     "code": "SR-7",
+     "name": "月悬",
+     "tag": "After Operation",
+     "storyTxt": "activities/act54side/level_act54side_07_end"
+    },
+    {
+     "code": "SR-8",
+     "name": "月满",
+     "tag": "Before Operation",
+     "storyTxt": "activities/act54side/level_act54side_08_beg"
+    },
+    {
+     "code": "SR-8",
+     "name": "月满",
+     "tag": "After Operation",
+     "storyTxt": "activities/act54side/level_act54side_08_end"
+    },
+    {
+     "code": "SR-ST-2",
+     "name": "满月一生",
+     "tag": "Interlude",
+     "storyTxt": "activities/act54side/level_act54side_st02"
+    }
+   ]
+  }
+ ]
+}

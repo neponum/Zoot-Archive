@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { BrowserRouter, HashRouter, Routes, Route, useParams, useSearchParams, useNavigate, Navigate, useLocation } from 'react-router-dom';
 import { MonsterTextStage } from './components/MonsterTextStage';
+import { StageLoader } from './components/StageLoader';
 import { motion } from 'motion/react';
 import { fetchChapterList } from './services/storyService';
 import { ToastProvider } from './components/ui/Toast';
@@ -59,9 +60,8 @@ const LegalPage = React.lazy(() =>
 const StoragePage = React.lazy(() =>
   import('./components/StoragePage').then((m) => ({ default: m.StoragePage }))
 );
-
-/** Нейтральная заглушка на время загрузки чанка — без мигания белым. */
-const RouteFallback = () => <div className="h-full w-full bg-black" />;
+/** Заглушка на время загрузки чанка — главный экран с мерцанием MONSTER. */
+const RouteFallback = () => <StageLoader />;
 
 function StoryViewerRoute({
   testScript,
@@ -505,7 +505,7 @@ function StoryMapRoute({
   readChapters: Set<string>;
   onToggleRead?: (chapterId: string) => void;
   initialChapter?: string;
-  initialMode?: 'map' | 'year' | 'line';
+  initialMode?: 'map' | 'year' | 'line' | 'order';
 }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -523,9 +523,11 @@ function StoryMapRoute({
         navigate(
           mode === 'map'
             ? '/story/map'
-            : mode === 'line'
-              ? '/story/grid/lines'
-              : '/story/grid',
+            : mode === 'order'
+              ? '/story/order'
+              : mode === 'line'
+                ? '/story/grid/lines'
+                : '/story/grid',
           { replace: true }
         )
       }
@@ -572,7 +574,7 @@ function EventChapterRedirect() {
 
   return (
     <Navigate
-      to={chapterId ? `/story?chapter=${encodeURIComponent(chapterId)}` : '/story'}
+      to={chapterId ? `/story/${encodeURIComponent(chapterId)}` : '/story'}
       replace
     />
   );
@@ -597,6 +599,7 @@ function AppContent() {
     path !== '/story/map' &&
     path !== '/story/grid' &&
     path !== '/story/grid/lines' &&
+    path !== '/story/order' &&
     path.split('/').filter(Boolean).length > 2;
 
   return (
@@ -631,12 +634,29 @@ function AppContent() {
               path="/story/grid/lines"
               element={<StoryMapRoute readChapters={reading.readChapters} onToggleRead={reading.handleToggleRead} initialMode="line" />}
             />
+            <Route
+              path="/story/order"
+              element={<StoryMapRoute readChapters={reading.readChapters} onToggleRead={reading.handleToggleRead} initialMode="order" />}
+            />
             {/* Короткие алиасы */}
             <Route path="/maps" element={<Navigate to="/story/map" replace />} />
             <Route path="/grid" element={<Navigate to="/story/grid" replace />} />
             {/* Полный список глав с поиском/переводом остаётся доступен напрямую */}
             <Route
               path="/chapters"
+              element={
+                <div className="h-full">
+                  <ChapterSelector
+                    onSelect={translation.handleSelectChapter}
+                    onTranslatorChange={translation.setSelectedTranslator}
+                    readChapters={reading.readChapters}
+                    onToggleRead={reading.handleToggleRead}
+                  />
+                </div>
+              }
+            />
+            <Route
+              path="/chapters/:eventId"
               element={
                 <div className="h-full">
                   <ChapterSelector

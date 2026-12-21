@@ -93,6 +93,10 @@
       "destination": "/story/grid/index.html"
     },
     {
+      "source": "/story/order",
+      "destination": "/story/order/index.html"
+    },
+    {
       "source": "/chapters",
       "destination": "/chapters/index.html"
     },
@@ -139,6 +143,26 @@
     {
       "source": "/auth/(.*)",
       "destination": "/server.ts"
+    },
+    {
+      "source": "/chapters/:eventId",
+      "destination": "/chapters/:eventId/index.html"
+    },
+    {
+      "source": "/story/event/:chapter/:operation/end",
+      "destination": "/story/event/:chapter/:operation/end/index.html"
+    },
+    {
+      "source": "/story/event/:chapter/:operation",
+      "destination": "/story/event/:chapter/:operation/index.html"
+    },
+    {
+      "source": "/story/event/:chapter",
+      "destination": "/story/event/:chapter/index.html"
+    },
+    {
+      "source": "/story/:chapter",
+      "destination": "/story/:chapter/index.html"
     },
     {
       "source": "/(.*)",

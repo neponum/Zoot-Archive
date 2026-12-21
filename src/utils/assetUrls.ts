@@ -39,6 +39,29 @@ export function getOperatorCardUrl(operatorId: string): string {
   return `${TORAPPU_ASSET_BASE}/char_arts/${operatorId}_1.png`;
 }
 
+/**
+ * События, для которых в игре не существует широкого фона `storybg_*`
+ * (кроссоверы R6/Monster Hunter/Dungeon Meshi/BanG Dream/Persona и две главы
+ * без своего арта). Для них фон собран из официального арта события и лежит
+ * рядом с обложками порядка: `public/assets/story-order/bg_<id>.webp`.
+ */
+const LOCAL_STORY_BG_EVENTS = new Set([
+  'act13mini',
+  'act17d0',
+  'act24side',
+  'act32side',
+  'act36side',
+  'act45side',
+  'act50side',
+  'act54side',
+]);
+
+export function getLocalStoryBgUrl(episodeId: string): string | null {
+  return LOCAL_STORY_BG_EVENTS.has(episodeId)
+    ? `/assets/story-order/bg_${episodeId}.webp`
+    : null;
+}
+
 const MIXSTORY_KV_BY_MAIN: Record<string, string> = {
   main_0: 'evil_time_part1',
   main_1: 'evil_time_part2',
@@ -98,6 +121,8 @@ export function getMixstoryKvUrl(episodeId: string, englishName?: string): strin
 }
 
 export function getMixstoryStoryBgUrl(episodeId: string, englishName?: string): string | null {
+  const local = getLocalStoryBgUrl(episodeId);
+  if (local) return local;
   const slug = getMixstorySlug(episodeId, englishName);
   if (!slug) return null;
   return `${TORAPPU_ASSET_BASE}/mixstory/retrobkg/storybg_${slug}.png`;

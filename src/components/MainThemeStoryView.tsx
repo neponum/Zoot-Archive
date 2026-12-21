@@ -17,6 +17,22 @@ import {
   RecollectionChapter,
   StoryRecollectionPage,
 } from './story/StoryRecollectionPage';
+import { Link } from 'react-router-dom';
+import { Play } from 'lucide-react';
+import READING_ORDER from '../data/readingOrder.json';
+
+/** Постеры событий, у которых нет обычного баннера-арта (коллабы и свежие CN):
+ *  в «Порядке чтения» и в сетке по годам они показываются одной и той же
+ *  вертикальной картинкой без подписи и виньетки. */
+const CHAPTER_POSTERS: Record<string, string> = {};
+for (const entry of (READING_ORDER as {
+  entries: Array<{ type: string; id?: string; thumb?: string }>;
+}).entries) {
+  if (entry.type === 'story' && entry.id && entry.thumb) {
+    CHAPTER_POSTERS[entry.id] = entry.thumb;
+  }
+}
+import { getLocalStoryBgUrl, getOperatorAvatarUrl } from '../utils/assetUrls';
 import STORY_DESCRIPTIONS_RU from '../data/storyDescriptionsRu.json';
 import STORY_OPERATION_DESCRIPTIONS_RU from '../data/storyOperationDescriptionsRu.json';
 import STORY_TITLES_RU from '../data/storyTitlesRu.json';
@@ -221,6 +237,61 @@ function mergeStoryIndex(
   }
 
   return added ? { lines, sets } : base;
+}
+
+/** Главы-кроссоверы и события вне Story Line: их нет в `index.json`
+ *  (в игре они не входят ни в одну линию), но страница главы должна
+ *  открываться так же, как у остальных историй. */
+interface ExtraChaptersPayload {
+  chapters?: StoryIndexChapter[];
+}
+
+function mergeExtraChapters(
+  base: typeof STORYMAP_DATA,
+  payload: ExtraChaptersPayload | null
+): typeof STORYMAP_DATA {
+  if (!payload?.chapters?.length) return base;
+
+  const grouped = new Set(
+    Object.values(base.sets)
+      .map((set) => set.group)
+      .filter((group): group is string => Boolean(group))
+  );
+  const sets: Record<string, StorySetData> = { ...base.sets };
+  let added = 0;
+
+  for (const chapter of payload.chapters) {
+    if (!chapter.id || !chapter.startStoryTxt) continue;
+    if (grouped.has(chapter.id)) continue;
+    const setId = `extra_${chapter.id}`;
+    if (sets[setId]) continue;
+
+    const synopsis = (chapter.synopsisLines ?? [])
+      .map((line) => String(line).trim())
+      .filter(Boolean)
+      .join('\n');
+
+    sets[setId] = {
+      name: chapter.subtitle || chapter.titleMain || chapter.id,
+      year: chapter.year ?? 0,
+      kv: '',
+      title: '',
+      bgid: '',
+      main: false,
+      group: chapter.id,
+      desc: synopsis,
+      tags: [],
+      rewardOp: null,
+      episodes: chapter.episodes ?? [],
+      logoUrl: chapter.logoUrl || '',
+      artUrl: chapter.imageSrc,
+      startStoryTxt: chapter.startStoryTxt,
+    };
+    grouped.add(chapter.id);
+    added += 1;
+  }
+
+  return added ? { lines: base.lines, sets } : base;
 }
 
 interface StoryGallery {
@@ -717,6 +788,8 @@ const StoryOperationGradients: React.FC = () => (
   </svg>
 );
 
+type StoryMode = 'map' | 'year' | 'line' | 'order';
+
 interface MainThemeStoryViewProps {
   onBackToTerminal: () => void;
   onBackToHome?: () => void;
@@ -728,10 +801,10 @@ interface MainThemeStoryViewProps {
   onOpenChapter?: (storyTxt: string, operation?: StoryOperationBrief) => void;
   /** Открыть главу по её группе (chapter.id) при входе, например `main_9`. */
   initialChapter?: string;
-  /** Стартовый режим показа: карта, сетка по годам или по линиям. */
-  initialMode?: 'map' | 'year' | 'line';
+  /** Стартовый режим показа: карта, годы, сюжетные линии или порядок чтения. */
+  initialMode?: StoryMode;
   /** Пользователь переключил режим — сообщаем маршруту, чтобы сменить URL. */
-  onModeChange?: (mode: 'map' | 'year' | 'line') => void;
+  onModeChange?: (mode: StoryMode) => void;
   /** Панель главы закрыта: маршрут может вернуть адрес к карте. */
   onCloseChapter?: () => void;
   /** Пользователь открыл главу: маршрут обновляет адрес (`/story/<id>`). */
@@ -771,8 +844,15 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
   };
   // Главы из архива, которых ещё нет в статическом наборе (новые истории).
   const [storyIndex, setStoryIndex] = useState<StoryIndexPayload | null>(null);
+  // Кроссоверы и события без Story Line — отдельный короткий список.
+  const [extraChapters, setExtraChapters] = useState<ExtraChaptersPayload | null>(
+    null
+  );
   const { lines, sets } = useMemo(() => {
-    const merged = mergeStoryIndex(STORYMAP_DATA, storyIndex);
+    const merged = mergeExtraChapters(
+      mergeStoryIndex(STORYMAP_DATA, storyIndex),
+      extraChapters
+    );
     const descriptions = isRussianUi
       ? (STORY_DESCRIPTIONS_RU as Record<string, string>)
       : {};
@@ -807,27 +887,27 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
       };
     }
     return { lines: merged.lines, sets: localizedSets };
-  }, [storyIndex, isRussianUi]);
+  }, [storyIndex, extraChapters, isRussianUi]);
 
   const [lineIdx, setLineIdx] = useState<number>(0);
 
   // Режим показа историй: карта-таймлайн или сетка по годам.
   // На телефоне основной режим — сетка (как в игре), на десктопе — карта.
-  // Режим показа: карта-таймлайн, сетка по годам или сетка по линиям.
+  // Режим показа: карта-таймлайн, сетка по годам, по линиям или порядок чтения.
   // Переключается одной белой кнопкой в правом верхнем углу (как в игре).
-  const [storyMode, setStoryMode] = useState<'map' | 'year' | 'line'>(() => {
+  const [storyMode, setStoryMode] = useState<StoryMode>(() => {
     if (initialMode) return initialMode;
     if (typeof window === 'undefined') return 'map';
     return window.matchMedia('(max-width: 767px)').matches ? 'year' : 'map';
   });
 
-  // URL задаёт режим: /story/map, /story/grid, /story/grid/lines.
+  // URL задаёт режим: /story/map, /story/grid, /story/grid/lines, /story/order.
   useEffect(() => {
     if (!initialMode) return;
     setStoryMode((prev) => (prev === initialMode ? prev : initialMode));
   }, [initialMode]);
 
-  const changeMode = (next: 'map' | 'year' | 'line') => {
+  const changeMode = (next: StoryMode) => {
     setStoryMode(next);
     onModeChange?.(next);
   };
@@ -954,30 +1034,39 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    fetch(platform.dataUrl('/data/archive/story/index.json'))
-      .then((response) => (response.ok ? response.json() : null))
-      .then((payload) => {
-        if (cancelled || !payload?.categories) return;
-        const map: Record<string, string> = {};
-        const prologues: Record<string, StoryPrologueEntry[]> = {};
-        for (const category of payload.categories) {
-          for (const chapter of category?.chapters ?? []) {
-            if (chapter?.id && chapter?.startStoryTxt) {
-              map[chapter.id] = chapter.startStoryTxt;
-            }
-            if (chapter?.id && chapter?.prologueStories?.length) {
-              prologues[chapter.id] = chapter.prologueStories;
-            }
-          }
+    const loadJson = (url: string) =>
+      fetch(platform.dataUrl(url))
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null);
+
+    Promise.all([
+      loadJson('/data/archive/story/index.json'),
+      loadJson('/data/story/collab-chapters.json'),
+    ]).then(([payload, extra]) => {
+      if (cancelled) return;
+      const chapters: StoryIndexChapter[] = [
+        ...(payload?.categories ?? []).flatMap(
+          (category: { chapters?: StoryIndexChapter[] }) => category?.chapters ?? []
+        ),
+        ...(extra?.chapters ?? []),
+      ];
+      const map: Record<string, string> = {};
+      const prologues: Record<string, StoryPrologueEntry[]> = {};
+      for (const chapter of chapters) {
+        if (chapter?.id && chapter?.startStoryTxt) {
+          map[chapter.id] = chapter.startStoryTxt;
         }
-        setChapterStartMap(map);
-        setChapterPrologues(prologues);
-        // Новые главы архива, которых ещё нет в STORYMAP_DATA, добавляем в карту.
-        setStoryIndex(payload);
-      })
-      .catch(() => {
-        /* карта откроется и без перехода в читалку */
-      });
+        if (chapter?.id && chapter?.prologueStories?.length) {
+          prologues[chapter.id] = chapter.prologueStories;
+        }
+      }
+      setChapterStartMap(map);
+      setChapterPrologues(prologues);
+      // Новые главы архива, которых ещё нет в STORYMAP_DATA, добавляем в карту.
+      if (payload?.categories) setStoryIndex(payload);
+      // Кроссоверы не входят ни в одну линию — у них свой список.
+      if (extra?.chapters) setExtraChapters(extra);
+    });
     return () => {
       cancelled = true;
     };
@@ -1244,7 +1333,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
     [sets, setLines, lineIdx, onOpenChapter, onSelectChapter]
   );
 
-  // Открытие главы по id из URL (`/event/main_9` → `/story?chapter=main_9`).
+  // Открытие главы по id из URL (`/story/main_9`, `/story?chapter=main_9`).
   useEffect(() => {
     if (!initialChapter) return;
     const entry = Object.entries(sets).find(
@@ -1394,6 +1483,17 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
       onBackToTerminal();
     }
   };
+
+  const setsByGroup = useMemo(() => {
+    const byGroup = new Map<string, Array<{ id: string; set: StorySetData }>>();
+    for (const [id, set] of Object.entries(sets)) {
+      if (!set.group) continue;
+      const list = byGroup.get(set.group);
+      if (list) list.push({ id, set });
+      else byGroup.set(set.group, [{ id, set }]);
+    }
+    return byGroup;
+  }, [sets]);
 
   const selectedSet: StorySetData | null = selSetId
     ? sets[selSetId] || null
@@ -1809,14 +1909,25 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
           <div className="relative z-10 w-full max-w-[420px] flex-1 min-h-0 flex flex-col items-center">
             {/* Real Episode / Event Title Logo - centered with the synopsis */}
             <div className="mb-3 sm:mb-4 flex w-full items-center justify-center shrink-0">
-              <img
-                src={setLogo(selectedSet)}
-                alt={selectedSet.name}
-                draggable={false}
-                loading="eager"
-                decoding="async"
-                className="max-w-[240px] sm:max-w-[280px] max-h-[84px] sm:max-h-[100px] w-auto h-auto object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]"
-              />
+              {selectedSet.logoUrl || selectedSet.title ? (
+                <img
+                  src={setLogo(selectedSet)}
+                  alt={selectedSet.name}
+                  draggable={false}
+                  loading="eager"
+                  decoding="async"
+                  className="max-w-[240px] sm:max-w-[280px] max-h-[84px] sm:max-h-[100px] w-auto h-auto object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]"
+                />
+              ) : (
+                // У кроссоверов в игре нет отдельного логотипа-арта —
+                // название главы рисуем текстом в том же месте.
+                <span
+                  style={{ fontFamily: "'Barlow Condensed', 'Oswald', sans-serif" }}
+                  className="max-w-[320px] text-center text-[19px] sm:text-[24px] font-extrabold uppercase leading-[1.1] tracking-[0.08em] text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]"
+                >
+                  {selectedSet.name}
+                </span>
+              )}
             </div>
 
             {/* Atmospheric Synopsis Paragraph - centered */}
@@ -2037,6 +2148,33 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
   const renderGridTiles = (items: Array<{ id: string; set: StorySetData }>) => (
     <div className="grid grid-cols-2 items-start gap-x-3 gap-y-4 sm:grid-cols-3 sm:gap-x-4 lg:grid-cols-5">
       {items.map(({ id, set }) => {
+        const groupId = set.group || id;
+        // Постер-заглушка только у событий без игрового баннера (кроссоверы);
+        // у новых CN-событий (act55side, act56side и т.п.) баннер обычный.
+        const poster = getLocalStoryBgUrl(groupId)
+          ? CHAPTER_POSTERS[groupId] || CHAPTER_POSTERS[id]
+          : '';
+        if (poster) {
+          return (
+            <Link
+              key={id}
+              to={`/story/${encodeURIComponent(groupId)}`}
+              title={set.name}
+              className="sm-tile poster group relative cursor-pointer bg-transparent text-left focus:outline-none"
+            >
+              <span className="sm-card">
+                <img
+                  src={poster}
+                  alt={set.name}
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="sm-art"
+                />
+              </span>
+            </Link>
+          );
+        }
         const rawLogo = set.title ? P.ti(set.title) : set.logoUrl || '';
         // Заглушка-баннер терминала — не логотип главы: показываем название.
         const logo = rawLogo.startsWith('/assets/terminal/') ? '' : rawLogo;
@@ -2081,6 +2219,135 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
       })}
     </div>
   );
+
+  // Порядок чтения — те же плитки, что в Years/Storylines, но в точной
+  // последовательности рекомендованного порядка сайта: истории, видео и файлы.
+  const ORDER_ENTRIES = (
+    READING_ORDER as {
+      entries: Array<
+        | {
+            type: 'story';
+            n: number;
+            id: string;
+            title: string;
+            thumb?: string;
+            operators: Array<{ id: string; name: string }>;
+          }
+        | {
+            type: 'video';
+            n: number;
+            slug: string;
+            title: string;
+            kindLabel: string;
+            event: string | null;
+            query: string;
+            biliSearch: string;
+            bvid?: string;
+            biliPic?: string;
+            ytId?: string;
+            ytTitle?: string;
+            thumb?: string;
+          }
+      >;
+    }
+  ).entries;
+
+  const renderOperatorRow = (operators: Array<{ id: string; name: string }>) => (
+    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-2.5">
+      <span className="mr-1 font-mono text-[9px] uppercase tracking-[0.16em] text-white/35">
+        Файлы
+      </span>
+      {operators.map((op) => (
+        <Link
+          key={op.id}
+          to={`/operators/${encodeURIComponent(op.id)}`}
+          title={op.name}
+          className="group flex items-center gap-1.5 border border-white/10 bg-white/[0.04] py-0.5 pl-0.5 pr-2 transition-colors hover:border-white/30 hover:bg-white/[0.08]"
+        >
+          <img
+            src={getOperatorAvatarUrl(op.id)}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="h-6 w-6 rounded-full object-cover"
+          />
+          <span className="text-[10px] font-medium text-white/65 transition-colors group-hover:text-white/90">
+            {op.name}
+          </span>
+        </Link>
+      ))}
+    </div>
+  );
+
+  /** Видео ведёт на Bilibili: точный ролик, если он есть, иначе поиск по названию. */
+  const renderVideoEntry = (entry: {
+    n: number;
+    slug: string;
+    title: string;
+    kindLabel: string;
+    biliSearch: string;
+    bvid?: string;
+    biliPic?: string;
+    ytId?: string;
+    ytTitle?: string;
+    thumb?: string;
+  }) => {
+    const href = entry.bvid
+      ? `https://www.bilibili.com/video/${entry.bvid}`
+      : entry.ytId
+        ? `https://www.youtube.com/watch?v=${entry.ytId}`
+        : entry.biliSearch;
+    const cover = entry.biliPic
+      ? entry.biliPic
+      : entry.ytId
+        ? `https://i.ytimg.com/vi/${entry.ytId}/mqdefault.jpg`
+        : entry.thumb;
+    return (
+      <section key={`video-${entry.slug}-${entry.n}`} className="relative mb-5 sm:mb-6">
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={entry.title}
+          className="group flex max-w-2xl items-stretch border border-white/10 bg-[#101216]/90 transition-colors hover:border-[#f5b400]/45"
+        >
+          <span className="relative flex aspect-video w-32 shrink-0 items-center justify-center overflow-hidden border-r border-white/10 bg-[radial-gradient(circle_at_35%_30%,#2a2d33,#0b0c0e_70%)] sm:w-44">
+            {cover && (
+              <img
+                src={cover}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 h-full w-full object-cover opacity-80 transition-all duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
+              />
+            )}
+            <span className="absolute left-1.5 top-1.5 bg-white/90 px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-[#141518]">
+              {entry.bvid ? 'Bilibili' : entry.ytId ? 'YouTube' : 'Bilibili'}
+            </span>
+            <span className="relative z-10 flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/45 text-white/90 transition-all group-hover:scale-105 group-hover:bg-[#f5b400] group-hover:text-[#141518]">
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
+            </span>
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col justify-center px-3.5 py-2.5">
+            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#f5b400]/80">
+              {entry.kindLabel}
+            </span>
+            <span className="mt-0.5 line-clamp-2 text-[12px] font-medium leading-snug text-white/80 transition-colors group-hover:text-white sm:text-[13px]">
+              {entry.title}
+            </span>
+            <span className="mt-1 font-mono text-[8px] uppercase tracking-[0.12em] text-white/30">
+              {entry.bvid
+                ? 'Смотреть на Bilibili'
+                : entry.ytId
+                  ? 'Смотреть на YouTube'
+                  : 'Найти на Bilibili'}
+            </span>
+          </span>
+        </a>
+      </section>
+    );
+  };
 
   return (
     <div className="smap" role="region" aria-label="Arknights Story Map">
@@ -2372,13 +2639,72 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                   className="absolute bottom-2 left-[7px] top-1 w-px bg-gradient-to-b from-white/10 via-white/45 to-white/10 sm:left-[9px]"
                 />
 
-                {storyMode === 'year'
+                {storyMode === 'order'
+                  ? ORDER_ENTRIES.map((entry) => {
+                      if (entry.type === 'video') return renderVideoEntry(entry);
+                      const items = setsByGroup.get(entry.id) ?? [];
+                      return (
+                        <section
+                          key={`order-${entry.id}-${entry.n}`}
+                          className="relative mb-9 sm:mb-12"
+                        >
+                          <div className="relative mb-3 flex items-center gap-2.5 sm:mb-4">
+                            <span
+                              aria-hidden="true"
+                              className="absolute -left-[27.5px] flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white/55 bg-[#090b0f] sm:-left-[37.5px]"
+                            >
+                              <span className="h-1 w-1 rounded-full bg-white/90" />
+                            </span>
+                            <span className="font-mono text-[9px] tabular-nums uppercase tracking-[0.18em] text-white/45 sm:text-[10px]">
+                              {String(entry.n).padStart(2, '0')}
+                            </span>
+                            <span
+                              style={{ fontFamily: "'Barlow Condensed', 'Oswald', sans-serif" }}
+                              className="truncate text-[13px] font-extrabold uppercase tracking-[0.16em] text-white/85 sm:text-[15px]"
+                            >
+                              {entry.title}
+                            </span>
+                          </div>
+                          {items.length > 0 &&
+                          !(
+                            entry.thumb &&
+                            getLocalStoryBgUrl(entry.id) !== null
+                          ) ? (
+                            renderGridTiles(items)
+                          ) : (
+                            <div className="grid grid-cols-2 items-start gap-x-3 gap-y-4 sm:grid-cols-3 sm:gap-x-4 lg:grid-cols-5">
+                              <Link
+                                to={`/story/${encodeURIComponent(entry.id)}`}
+                                title={entry.title}
+                                className="sm-tile poster group relative cursor-pointer bg-transparent text-left focus:outline-none"
+                              >
+                                <span className="sm-card">
+                                  {entry.thumb && (
+                                    <img
+                                      src={entry.thumb}
+                                      alt=""
+                                      aria-hidden="true"
+                                      loading="lazy"
+                                      decoding="async"
+                                      referrerPolicy="no-referrer"
+                                      className="sm-art"
+                                    />
+                                  )}
+                                </span>
+                              </Link>
+                            </div>
+                          )}
+                          {entry.operators.length > 0 ? renderOperatorRow(entry.operators) : null}
+                        </section>
+                      );
+                    })
+                  : storyMode === 'year'
                   ? yearGroups.map(([year, items]) => (
                       <section key={`year-${year}`} className="relative mb-9 sm:mb-12">
                         <div className="relative mb-3 flex items-center gap-3 sm:mb-4">
                           <span
                             aria-hidden="true"
-                            className="absolute -left-7 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white/55 bg-[#090b0f] sm:-left-10"
+                            className="absolute -left-[27.5px] flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white/55 bg-[#090b0f] sm:-left-[37.5px]"
                           >
                             <span className="h-1 w-1 rounded-full bg-white/90" />
                           </span>
@@ -2386,7 +2712,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                             style={{ fontFamily: "'Barlow Condensed', 'Oswald', sans-serif" }}
                             className="text-[13px] font-extrabold uppercase tracking-[0.2em] text-white/85 sm:text-[15px]"
                           >
-                            Year-{year || 8}
+                            {isRussianUi ? `Год ${year || 8}` : `Year-${year || 8}`}
                           </span>
                         </div>
                         {renderGridTiles(items)}
@@ -2397,7 +2723,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                         <div className="relative mb-3 flex items-center gap-2.5 sm:mb-4">
                           <span
                             aria-hidden="true"
-                            className="absolute -left-7 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white/55 bg-[#090b0f] sm:-left-10"
+                            className="absolute -left-[27.5px] flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white/55 bg-[#090b0f] sm:-left-[37.5px]"
                           >
                             <span className="h-1 w-1 rounded-full bg-white/90" />
                           </span>
@@ -2427,13 +2753,21 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
           </div>
         )}
 
-        {/* Верхний правый блок: кнопка карты + переключатель группировки */}
+        {/* Верхний правый блок: кнопка карты и переключатель режима */}
         <div className="absolute right-3 top-3 z-40 flex items-center gap-2 sm:right-6 sm:top-4">
           <button
             type="button"
             onClick={() => changeMode(storyMode === 'map' ? 'year' : 'map')}
-            aria-label={storyMode === 'map' ? 'Show chapter grid' : 'Show story map'}
-            title={storyMode === 'map' ? 'Grid' : 'Map'}
+            aria-label={
+              storyMode === 'map'
+                ? (isRussianUi ? 'Показать сетку глав' : 'Show chapter grid')
+                : (isRussianUi ? 'Показать карту сюжета' : 'Show story map')
+            }
+            title={
+              storyMode === 'map'
+                ? (isRussianUi ? 'Сетка' : 'Grid')
+                : (isRussianUi ? 'Карта' : 'Map')
+            }
             className={`hidden h-9 w-9 items-center justify-center rounded-full border transition-colors cursor-pointer sm:flex ${
               storyMode === 'map'
                 ? 'border-white/70 bg-white text-[#141618] shadow-[0_6px_20px_rgba(0,0,0,0.6)]'
@@ -2446,41 +2780,54 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
             </svg>
           </button>
 
-          {/* Тумблер группировки виден только в сеточном режиме */}
+          {/* Тумблер режима: годы, сюжетные линии или порядок чтения */}
           {storyMode !== 'map' && (
           <div
             className="relative flex h-9 items-center rounded-full bg-white/95 p-0.5 text-[#141618] shadow-[0_6px_20px_rgba(0,0,0,0.6)]"
             role="tablist"
-            aria-label="Chapter grouping"
+            aria-label={isRussianUi ? 'Группировка глав' : 'Chapter grouping'}
           >
-            <span
-              aria-hidden="true"
-              className="absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-[#141618] transition-transform duration-200 ease-out"
-              style={{ transform: storyMode === 'line' ? 'translateX(100%)' : 'translateX(0)' }}
-            />
-            <button
-              type="button"
-              role="tab"
-              aria-selected={storyMode !== 'line'}
-              onClick={() => changeMode('year')}
-              className={`relative z-10 w-[54px] cursor-pointer text-center text-[10px] font-bold uppercase tracking-[0.06em] transition-colors sm:w-[92px] sm:text-[11px] sm:tracking-[0.08em] ${
-                storyMode !== 'line' ? 'text-white' : 'text-[#141618]/70 hover:text-[#141618]'
-              }`}
-            >
-              Years
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={storyMode === 'line'}
-              onClick={() => changeMode('line')}
-              className={`relative z-10 w-[54px] cursor-pointer text-center text-[10px] font-bold uppercase tracking-[0.06em] transition-colors sm:w-[92px] sm:text-[11px] sm:tracking-[0.08em] ${
-                storyMode === 'line' ? 'text-white' : 'text-[#141618]/70 hover:text-[#141618]'
-              }`}
-            >
-              <span className="sm:hidden">Lines</span>
-              <span className="hidden sm:inline">Storylines</span>
-            </button>
+            {(() => {
+              const tabs: Array<[StoryMode, string, string]> = isRussianUi
+                ? [
+                    ['year', 'Годы', 'Годы'],
+                    ['line', 'Линии', 'Сюжетные линии'],
+                    ['order', 'Порядок', 'Порядок чтения'],
+                  ]
+                : [
+                    ['year', 'Years', 'Years'],
+                    ['line', 'Lines', 'Storylines'],
+                    ['order', 'Order', 'Order'],
+                  ];
+              const index = Math.max(0, tabs.findIndex(([mode]) => mode === storyMode));
+              return (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-y-0.5 left-0.5 w-[calc(33.333%-2px)] rounded-full bg-[#141618] transition-transform duration-200 ease-out"
+                    style={{ transform: `translateX(${index * 100}%)` }}
+                  />
+                  {tabs.map(([mode, short, full]) => {
+                    const active = storyMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => changeMode(mode)}
+                        className={`relative z-10 w-[56px] cursor-pointer text-center text-[10px] font-bold uppercase tracking-[0.06em] transition-colors sm:w-[108px] sm:text-[11px] sm:tracking-[0.08em] ${
+                          active ? 'text-white' : 'text-[#141618]/70 hover:text-[#141618]'
+                        }`}
+                      >
+                        <span className="sm:hidden">{short}</span>
+                        <span className="hidden sm:inline">{full}</span>
+                      </button>
+                    );
+                  })}
+                </>
+              );
+            })()}
           </div>
           )}
         </div>
