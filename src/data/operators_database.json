@@ -6808,5 +6808,50 @@
     "displayNumber": "US00",
     "drawName": "Talulah",
     "infoName": "Unknown"
+  },
+  {
+    "id": "char_4152_morphs",
+    "nameZh": "莫菲丝",
+    "nameEn": "Morpheus",
+    "rarity": 6,
+    "profession": "CASTER",
+    "subProfessionId": "soulcaster",
+    "nationId": "victoria",
+    "groupId": "",
+    "teamId": "",
+    "position": "RANGED",
+    "displayNumber": "VC30",
+    "drawName": "Morpheus",
+    "infoName": "Unknown"
+  },
+  {
+    "id": "char_4240_roland",
+    "nameZh": "罗兰",
+    "nameEn": "Roland",
+    "rarity": 5,
+    "profession": "SNIPER",
+    "subProfessionId": "mechanizedrifleman",
+    "nationId": "victoria",
+    "groupId": "",
+    "teamId": "",
+    "position": "RANGED",
+    "displayNumber": "VC31",
+    "drawName": "Roland",
+    "infoName": "Unknown"
+  },
+  {
+    "id": "char_4241_renatu",
+    "nameZh": "初旬",
+    "nameEn": "Renature",
+    "rarity": 5,
+    "profession": "MEDIC",
+    "subProfessionId": "incantationmedic",
+    "nationId": "victoria",
+    "groupId": "",
+    "teamId": "",
+    "position": "RANGED",
+    "displayNumber": "VC32",
+    "drawName": "Renature",
+    "infoName": "Unknown"
   }
 ]

@@ -18,6 +18,11 @@ export const TRANSLATOR_METADATA: Record<string, { displayName: string; note: st
     note: 'Нейроперевод',
     isAI: true,
   },
+  mormor: {
+    displayName: 'MorMor',
+    note: 'Перевод 13-й главы',
+    isAI: false,
+  },
 };
 
 /** Public label used for AI-assisted translations instead of the author nickname. */
@@ -77,7 +82,7 @@ export function getTranslatorLabel(translator?: string | null): string {
 // которые уже переведены и готовы к отображению для конкретного языка.
 export const TRANSLATION_REGISTRY: Partial<Record<Language, TranslationInfo>> = {
   ru_RU: {
-    translators: ['neksi0762', 'frostymisery17', 'naoshka_v', 'ilarhion', 'num4ar', 'nep0num', 'centurion_vendigo'],
+    translators: ['neksi0762', 'frostymisery17', 'naoshka_v', 'ilarhion', 'num4ar', 'nep0num', 'centurion_vendigo', 'mormor'],
     translatedEpisodes: ['main_0', 'main_1'],
     episodeTranslatorMapping: {}
   },
