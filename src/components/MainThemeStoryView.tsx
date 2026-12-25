@@ -1625,12 +1625,11 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
         selectedSet.group,
         ep.code
       );
-      return (
-        (ep.tag === 'end' ? scenes?.end : scenes?.beg) ??
-        scenes?.beg ??
-        scenes?.end ??
-        selectedSet.startStoryTxt
-      );
+      const byTag =
+        ep.tag === 'After Operation'
+          ? scenes?.end ?? scenes?.beg
+          : scenes?.beg ?? scenes?.end;
+      return byTag ?? selectedSet.startStoryTxt;
     };
 
     // В обзоре главы нет выбранной операции — показываем переводчика её

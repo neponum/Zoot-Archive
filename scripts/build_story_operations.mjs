@@ -3,13 +3,24 @@
  * Собирает карту «операция → её сюжетные сцены».
  *
  * В игре у операции бывает сцена до боя (`_beg`) и/или после боя (`_end`);
- * у стори-онли узлов (интерлюдии) — одна сцена без суффикса. Карта нужна,
+ * у стори-онли узлов (интерлюдий) — одна сцена без суффикса. Карта нужна,
  * чтобы на панели главы показывать только операции со сценой и открывать
  * читалку именно на нужной сцене.
  *
- * Источники: `stage_table.json` (код операции, например `9-2` → stage id
- * `main_09-02`) и `story_table.json` (ключи — пути сцен вида
- * `obt/main/level_main_09-02_beg`).
+ * Источники (никаких догадок по имени файла сцены — имя файла часто не
+ * совпадает с `stageId` или кодом операции: `level_act9d0_03_end` играет
+ * после `DM-5`, а у `TW-S-1` стейдж `act11d0_s01`, а файл
+ * `level_act11d0_sub-1-1_end`):
+ *
+ *   1. `story_review_table.json` (CN + EN) — официальная таблица «Терминала»
+ *      (情报处理室): для каждой главы/события явно указаны `storyCode`,
+ *      `avgTag` (`行动前` / `行动后` / `幕间` или англ. эквивалент) и точный
+ *      путь `storyTxt`. Это первичный источник для `<chapter>|<code>`.
+ *   2. `story_table.json` — триггеры `BEFORE_BATTLE` / `AFTER_BATTLE` с
+ *      `trigger.key` = `stageId` стейджа из `stage_table.json` — дополняют
+ *      сцены, которых нет в обзоре историй.
+ *   3. `public/data/archive/story/index.json` — `startStoryTxt` глав как
+ *      фолбэк для `ENTRY`.
  *
  * Результат — `public/data/archive/story/operations.json`, который карта
  * подгружает лениво при открытии главы.
@@ -51,254 +62,169 @@ const load = async (branch, name) =>
     )
   );
 
-/**
- * Префикс кода операции для папки события.
- *
- * У старых событий id стейджа не совпадает с папкой истории:
- * `a003_01` → `Activities/ACT3D0/level_act3d0_01`, а код операции — `OF-1`.
- * Поэтому строим карту `act3d0 → OF` из поля `levelId`.
- */
-function buildFolderPrefixes(stageTable) {
-  const votes = new Map();
-  for (const stage of Object.values(stageTable.stages ?? {})) {
-    const levelId = stage.levelId;
-    const code = stage.code;
-    if (!levelId || !code) continue;
-    const parts = levelId.split('/');
-    const folder = (parts[1] || '').toLowerCase();
-    const prefix = String(code).split('-')[0];
-    if (!folder || !prefix || !/^[a-z0-9]+$/.test(folder)) continue;
-    const forFolder = votes.get(folder) ?? new Map();
-    forFolder.set(prefix, (forFolder.get(prefix) ?? 0) + 1);
-    votes.set(folder, forFolder);
-  }
-
-  const best = new Map();
-  for (const [folder, counts] of votes) {
-    const winner = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-    if (winner) best.set(folder, winner[0]);
-  }
-  return best;
+/** Фаза из `avgTag` таблицы обзора историй (CN или EN). */
+function phaseOfTag(avgTag) {
+  if (avgTag === '行动前' || avgTag === 'Before Operation') return 'beg';
+  if (avgTag === '行动后' || avgTag === 'After Operation') return 'end';
+  return 'interlude';
 }
 
-/**
- * Возможные коды для суффикса файла. В игре сосуществуют `OF-ST1` и
- * `SV-ST-1`, `OF-EX1` и `GO-EX-1`, поэтому выбираем тот вариант, который
- * реально есть в `stage_table`.
- */
-function codeCandidates(rest) {
-  let match = rest.match(/^st(\d+)$/i);
-  if (match) {
-    const n = Number(match[1]);
-    return [`ST${n}`, `ST-${n}`];
+/** Код обзора историй: у мини-интерлюдий `storyCode` пустой или `Interlude`. */
+function codeOfReviewNode(storyCodeCn, storyCodeEn, storyTxt) {
+  for (const candidate of [storyCodeCn, storyCodeEn]) {
+    const code = String(candidate ?? '').trim();
+    if (code && code.toLowerCase() !== 'interlude') return code;
   }
-  match = rest.match(/^ex(\d+)$/i);
-  if (match) {
-    const n = Number(match[1]);
-    return [`EX${n}`, `EX-${n}`];
-  }
-  match = rest.match(/^f(\d+)$/i);
-  if (match) {
-    const n = Number(match[1]);
-    return [`F${n}`, `F-${n}`];
-  }
-  match = rest.match(/^tr(\d+)$/i);
-  if (match) {
-    const n = Number(match[1]);
-    return [`TR-${n}`, `TR${n}`];
-  }
-  match = rest.match(/^(\d+)$/);
-  if (match) {
-    const n = Number(match[1]);
-    return [String(n), String(n).padStart(2, '0')];
-  }
-  return [];
+  const file = storyTxt.split('/').pop() ?? '';
+  const match = file.match(/^level_[a-z0-9]+_st(\d+)$/i);
+  if (match) return `ST-${Number(match[1])}`;
+  return null;
 }
 
-/** Путь сцены события → код операции (`OF-1`, `OF-ST1`, …). */
-function storyCodeFromPath(storyPath, folderPrefixes, knownCodes) {
-  const parts = storyPath.split('/');
-  if (parts[0] !== 'activities' || !parts[1]) return null;
-  const folder = parts[1].toLowerCase();
-  const prefix = folderPrefixes.get(folder);
-  if (!prefix) return null;
-
-  const file = parts[parts.length - 1] ?? '';
-  const marker = `level_${folder}_`;
-  if (!file.startsWith(marker)) return null;
-
-  let rest = file.slice(marker.length);
-  let phase = 'full';
-  if (rest.endsWith('_beg')) {
-    phase = 'beg';
-    rest = rest.slice(0, -'_beg'.length);
-  } else if (rest.endsWith('_end')) {
-    phase = 'end';
-    rest = rest.slice(0, -'_end'.length);
-  }
-
-  const suffixes = codeCandidates(rest);
-  const suffix = suffixes.find((item) => knownCodes.has(`${prefix}-${item}`));
-  if (!suffix) return null;
-  return { code: `${prefix}-${suffix}`, phase };
-}
-
-/** stage id → { beg?, end?, full? } из путей сцен. */
-function mapStoryFiles(storyTable, folderPrefixes, knownCodes) {
-  const byStage = new Map();
-  const byCode = new Map();
-
-  for (const storyPath of Object.keys(storyTable)) {
-    const file = storyPath.split('/').pop();
-    if (!file || !file.startsWith('level_')) continue;
-
-    let stageId = file.slice('level_'.length);
-    let phase = 'full';
-    if (stageId.endsWith('_beg')) {
-      phase = 'beg';
-      stageId = stageId.slice(0, -'_beg'.length);
-    } else if (stageId.endsWith('_end')) {
-      phase = 'end';
-      stageId = stageId.slice(0, -'_end'.length);
-    }
-
-    const key = stageId.toLowerCase();
-    const entry = byStage.get(key) ?? {};
-    entry[phase] = storyPath;
-    byStage.set(key, entry);
-
-    // Второй индекс — по коду операции. Нужен для событий, где id стейджа
-    // и папка истории расходятся (`a003_01` и `level_act3d0_01`).
-    const mapped = storyCodeFromPath(storyPath, folderPrefixes, knownCodes);
-    if (mapped) {
-      const codeEntry = byCode.get(mapped.code) ?? {
-        scenes: {},
-        folders: new Set(),
-      };
-      codeEntry.scenes[mapped.phase] = storyPath;
-      codeEntry.folders.add(storyPath.split('/')[1].toLowerCase());
-      byCode.set(mapped.code, codeEntry);
+/** Слияние CN и EN записей одной главы по пути `storyTxt`. */
+function mergeReviewNodes(cnEntry, enEntry) {
+  const byTxt = new Map();
+  for (const node of cnEntry?.infoUnlockDatas ?? []) {
+    if (node?.storyTxt) {
+      byTxt.set(node.storyTxt, {
+        storyTxt: node.storyTxt,
+        codeCn: node.storyCode,
+        codeEn: node.storyCode,
+        avgTag: node.avgTag,
+        canShow: node.storyCanShow,
+        canEnter: node.storyCanEnter,
+        sort: node.storySort ?? 0,
+      });
     }
   }
-
-  // Код берём из общего индекса, только если он не встречается в разных
-  // событиях (иначе можно открыть сцену чужого мини-ивента).
-  const uniqueByCode = new Map();
-  for (const [code, entry] of byCode) {
-    if (entry.folders.size === 1) uniqueByCode.set(code, entry.scenes);
+  for (const node of enEntry?.infoUnlockDatas ?? []) {
+    if (!node?.storyTxt) continue;
+    const existing = byTxt.get(node.storyTxt);
+    if (existing) {
+      existing.codeEn = node.storyCode;
+      // Если CN-тег пуст (бывает у CN-only событий), берём английский.
+      if (!existing.avgTag) existing.avgTag = node.avgTag;
+    } else {
+      byTxt.set(node.storyTxt, {
+        storyTxt: node.storyTxt,
+        codeCn: node.storyCode,
+        codeEn: node.storyCode,
+        avgTag: node.avgTag,
+        canShow: node.storyCanShow,
+        canEnter: node.storyCanEnter,
+        sort: node.storySort ?? 0,
+      });
+    }
   }
-  return { byStage, byCode: uniqueByCode };
+  return [...byTxt.values()].sort((a, b) => a.sort - b.sort);
 }
 
 /**
- * Глава, к которой относится файл сцены.
- *
- *   activities/<act>/level_<act>_…  → <act>
- *   obt/main/level_main_XX-YY_…     → main_<XX без ведущего нуля>
- *   obt/main/level_st_XX-YY         → main_<XX без ведущего нуля>
- *
- * Остальное (гайды, туториалы) сюжетными главами не считаем.
+ * Глава триггерной сцены (`chapter` = `selectedSet.group` на сайте).
+ * Берётся из папки пути сцены, а не из стема имени файла.
  */
-function chapterOf(storyPath) {
+function chapterOfStoryPath(storyPath) {
   const parts = storyPath.split('/');
-  const file = parts[parts.length - 1] ?? '';
-  if (parts[0] === 'activities' && parts[1]) return parts[1];
-  if (parts[0] === 'obt' && parts[1] === 'main') {
-    const match = file.match(/^level_(?:main|st)_(\d+)-/i);
+  const head = (parts[0] ?? '').toLowerCase();
+  if (head === 'activities' && parts[1]) return parts[1].toLowerCase();
+  if (head === 'obt' && (parts[1] ?? '').toLowerCase() === 'main') {
+    const file = parts[parts.length - 1] ?? '';
+    const match = file.match(/^level_(?:main|st|spst)_(\d+)/i);
     if (match) return `main_${Number(match[1])}`;
   }
   return null;
 }
 
-/**
- * Стори-онли узлы (интерлюдии) без стейджа в `stage_table`: у мини-событий
- * это единственный сюжет, но кода операции у них нет. Файлы называются
- * `level_<act>_stNN`, а в панели главы они показываются как `ST-N`.
- * Код `ST-N` не уникален между событиями, поэтому храним их с ключом
- * `<chapter>|<code>`.
- */
-function mapChapterStoryFiles(byStage, codeByStage) {
-  const chapterOperations = {};
-  for (const [stageId, scenes] of byStage) {
-    if (codeByStage.has(stageId)) continue;
-    const storyPath =
-      scenes.beg ?? scenes.full ?? scenes.end ?? '';
-    const chapter = chapterOf(storyPath);
-    if (!chapter) continue;
-    const file = storyPath.split('/').pop() ?? '';
-    const match = file.match(/_st(\d+)$/i);
-    if (!match) continue;
+/** Строит `<chapter>|<code>` из официального обзора историй. */
+function buildFromStoryReview(reviewCn, reviewEn) {
+  const chapterOperations = new Map();
+  const groupIds = new Set([
+    ...Object.keys(reviewCn ?? {}),
+    ...Object.keys(reviewEn ?? {}),
+  ]);
 
-    const code = `ST-${Number(match[1])}`;
-    chapterOperations[`${chapter}|${code}`] = {
-      beg: scenes.beg ?? scenes.full ?? null,
-      end: scenes.end ?? null,
-    };
+  for (const group of groupIds) {
+    // `story_*` — личные дела операторов, а не вкладки событий/глав.
+    if (group.startsWith('story_')) continue;
+    for (const node of mergeReviewNodes(reviewCn?.[group], reviewEn?.[group])) {
+      if (node.canEnter !== 1 && node.canShow !== 1) continue;
+      const code = codeOfReviewNode(node.codeCn, node.codeEn, node.storyTxt);
+      if (!code) continue; // прологи `obt/guide/...` отдаются через prologueStories
+      const phase = phaseOfTag(node.avgTag);
+      const key = `${group}|${code}`;
+      const entry = chapterOperations.get(key) ?? { beg: null, end: null };
+      if (phase === 'beg') {
+        if (!entry.beg) entry.beg = node.storyTxt;
+      } else if (phase === 'end') {
+        if (!entry.end) entry.end = node.storyTxt;
+      } else if (!entry.beg) {
+        // Интерлюдия — одиночная сцена, кладём в `beg` (её открывает плитка
+        // с тегом Interlude и любой URL без `/end`). Не затираем настоящую
+        // сцену «до боя», если у того же кода есть и бой, и вставка.
+        entry.beg = node.storyTxt;
+      }
+      chapterOperations.set(key, entry);
+    }
   }
+
   return chapterOperations;
 }
 
-async function main() {
-  const [stageTable, storyTable] = await Promise.all([
-    load('cn', 'stage_table.json'),
-    load('cn', 'story_table.json'),
-  ]);
-
-  const folderPrefixes = buildFolderPrefixes(stageTable);
-  const knownCodes = new Set(
-    Object.values(stageTable.stages ?? {})
-      .map((stage) => String(stage.code ?? ''))
-      .filter(Boolean)
-  );
-  const { byStage, byCode } = mapStoryFiles(
-    storyTable,
-    folderPrefixes,
-    knownCodes
-  );
-  const codeByStage = new Map();
-  const operations = {};
-  // Сцены, привязанные к конкретной главе. Проверяются раньше глобальных:
-  // один и тот же код (`ST-1`, `SV-1`) может встречаться в разных событиях.
-  const chapterOperations = {};
-  const storyless = new Set();
-  let withBeg = 0;
-  let withEnd = 0;
-
-  for (const [stageId, stage] of Object.entries(stageTable.stages ?? {})) {
-    const code = stage.code;
-    if (!code) continue;
-    codeByStage.set(stageId.toLowerCase(), String(code));
-
-    const scenes =
-      byStage.get(stageId.toLowerCase()) ?? byCode.get(String(code));
-    if (!scenes) {
-      // Известная операция без сцен — её и скрываем в панели главы.
-      storyless.add(String(code));
-      continue;
-    }
-
-    // У интерлюдий сцена одна и лежит без суффикса — считаем её «до боя».
-    const beg = scenes.beg ?? scenes.full ?? null;
-    const end = scenes.end ?? null;
-    if (!beg && !end) continue;
-
-    operations[code] = { beg, end };
-    const chapter = chapterOf(beg ?? end ?? '');
-    if (chapter) {
-      chapterOperations[`${chapter}|${code}`] = { beg, end };
-    }
-    if (beg) withBeg += 1;
-    if (end) withEnd += 1;
+/** Дополняет карту сценами из боевых триггеров `story_table` по `stageId`. */
+function fillFromStoryTriggers(stageTable, storyTable, chapterOperations) {
+  const stageById = new Map();
+  for (const [key, stage] of Object.entries(stageTable.stages ?? {})) {
+    const id = String(stage?.stageId || key || '');
+    // `#f#` и прочие варианты сложности — дубли базового стейджа.
+    if (!id || id.includes('#') || !stage?.code) continue;
+    const lower = id.toLowerCase();
+    if (!stageById.has(lower)) stageById.set(lower, stage);
   }
 
-  // Один и тот же код встречается у easy/hard-вариантов: если сцена есть
-  // хотя бы у одного стейджа, код не считается «без сюжета».
-  for (const code of Object.keys(operations)) storyless.delete(code);
+  for (const [storyPath, entry] of Object.entries(storyTable ?? {})) {
+    const trigger = entry?.trigger;
+    if (!trigger || trigger.useRegex) continue;
+    const type = trigger.type;
+    if (type !== 'BEFORE_BATTLE' && type !== 'AFTER_BATTLE') continue;
+    const stage = stageById.get(String(trigger.key ?? '').toLowerCase());
+    if (!stage?.code) continue;
 
-  Object.assign(chapterOperations, mapChapterStoryFiles(byStage, codeByStage));
+    const chapter = chapterOfStoryPath(storyPath);
+    if (!chapter) continue;
+    const code = String(stage.code);
+    const phase = type === 'BEFORE_BATTLE' ? 'beg' : 'end';
+    const key = `${chapter}|${code}`;
+    const scenes = chapterOperations.get(key) ?? { beg: null, end: null };
+    if (!scenes[phase]) scenes[phase] = storyPath;
+    chapterOperations.set(key, scenes);
+  }
+}
 
-  // ENTRY — не операция, а входная сцена события (`ui_*`). У неё нет кода
-  // в stage_table, поэтому берём `startStoryTxt` из локального индекса глав.
+async function main() {
+  const [stageTable, storyTable, reviewCn, reviewEn] = await Promise.all([
+    load('cn', 'stage_table.json'),
+    load('cn', 'story_table.json'),
+    load('cn', 'story_review_table.json'),
+    load('en', 'story_review_table.json'),
+  ]);
+
+  const chapterMap = buildFromStoryReview(reviewCn, reviewEn);
+  fillFromStoryTriggers(stageTable, storyTable, chapterMap);
+
+  // Одна и та же сцена в `beg` и `end` (например, интерлюдия с триггером
+  // AFTER_BATTLE): не показываем переключатель «до боя / после боя» на один
+  // и тот же файл. Маршрут `/end` сам откатывается на `beg`.
+  const chapterOperations = {};
+  for (const [key, scenes] of [...chapterMap.entries()].sort((a, b) =>
+    a[0].localeCompare(b[0])
+  )) {
+    const beg = scenes.beg ?? null;
+    const end = scenes.end && scenes.end !== beg ? scenes.end : null;
+    if (!beg && !end) continue;
+    chapterOperations[key] = { beg, end };
+  }
+
+  // ENTRY — входная сцена события, если её не дала таблица обзора историй.
   const indexFile = path.join(
     projectRoot,
     'public/data/archive/story/index.json'
@@ -315,18 +241,61 @@ async function main() {
     }
   }
 
+  // Глобальный индекс по коду — только для кодов, уникальных для одной
+  // главы (или с одинаковыми сценами во всех главах). Иначе прямая ссылка
+  // с чужой главой (`/story/event/<другой>/ST-1`) открыла бы чужую сцену.
+  const byCode = new Map();
+  for (const [key, scenes] of Object.entries(chapterOperations)) {
+    const sep = key.indexOf('|');
+    const chapter = key.slice(0, sep);
+    const code = key.slice(sep + 1);
+    if (code === 'ENTRY') continue;
+    const list = byCode.get(code) ?? [];
+    list.push({ chapter, scenes });
+    byCode.set(code, list);
+  }
+
+  const operations = {};
+  for (const [code, items] of byCode) {
+    const beg = items.find((item) => item.scenes.beg)?.scenes.beg ?? null;
+    const end = items.find((item) => item.scenes.end)?.scenes.end ?? null;
+    const allSame = items.every(
+      (item) =>
+        (item.scenes.beg ?? null) === (items[0].scenes.beg ?? null) &&
+        (item.scenes.end ?? null) === (items[0].scenes.end ?? null)
+    );
+    if (items.length > 1 && !allSame) continue;
+    operations[code] = { beg, end };
+  }
+
+  // Коды стейджей, у которых действительно нет ни одной сцены.
+  const coded = new Set();
+  for (const key of Object.keys(chapterOperations)) {
+    coded.add(key.slice(key.indexOf('|') + 1));
+  }
+  for (const code of Object.keys(operations)) coded.add(code);
+
+  const storyless = new Set();
+  for (const stage of Object.values(stageTable.stages ?? {})) {
+    const code = stage?.code ? String(stage.code) : '';
+    if (code && !coded.has(code)) storyless.add(code);
+  }
+
   const payload = {
     generatedAt: new Date().toISOString(),
     operations,
-    // Сцены операций с не уникальным кодом (интерлюдии мини-событий).
+    // Основная карта: `<chapter>|<code>` — коды событий и интерлюдий не
+    // уникальны между главами, поэтому привязка всегда идёт с главой.
     chapterOperations,
-    // Коды операций, у которых точно нет сюжетных сцен.
     storyless: [...storyless].sort(),
   };
 
   fs.writeFileSync(outFile, `${JSON.stringify(payload)}\n`, 'utf8');
+
+  const withBeg = Object.values(chapterOperations).filter((s) => s.beg).length;
+  const withEnd = Object.values(chapterOperations).filter((s) => s.end).length;
   process.stdout.write(
-    `✨ Операции со сценой: ${Object.keys(operations).length} (beg ${withBeg}, end ${withEnd}), сцен по главам: ${Object.keys(chapterOperations).length}, без сцен: ${storyless.size} → ${path.relative(
+    `✨ Сцен по главам: ${Object.keys(chapterOperations).length} (beg ${withBeg}, end ${withEnd}), уникальных кодов в глобальном индексе: ${Object.keys(operations).length}, без сцен: ${storyless.size} → ${path.relative(
       projectRoot,
       outFile
     )}\n`

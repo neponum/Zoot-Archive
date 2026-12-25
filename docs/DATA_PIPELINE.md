@@ -213,14 +213,23 @@ current:
 operation code to its story scenes, so the chapter panel only lists operations that actually have
 story and opens the right scene.
 
-- Stage codes come from `stage_table.json` (`9-2` → stage `main_09-01`, `BB-1` → `act33side_01`),
-  scenes from the keys of `story_table.json` (`obt/main/level_main_09-01_beg`).
-- Each entry is `{ beg, end }`: `beg` is the pre-battle scene (or the single scene of a
-  story-only node), `end` the post-battle one; either may be `null`.
-- Story-only nodes without a stage (the mini-events such as `act8mini` are made only of them) are
-  listed in `chapterOperations` with the key `<chapter>|<code>`: their code is just `ST-1`…`ST-7`,
-  which repeats across chapters, so a flat map would mix them up. Scenes are matched from
-  `story_table.json` by `activities/<act>/level_<act>_stNN`.
+- Primary source is `story_review_table.json` (CN + EN): for every chapter/event group it gives
+  the official `storyCode`, `avgTag` (`行动前` / `行动后` / `幕间`, or `Before Operation` /
+  `After Operation` / `Interlude`) and exact `storyTxt`. That is the mapping the game's Terminal
+  uses and the one `STORYMAP_DATA` codes/tags were built from — never guess a code from the scene
+  file name (`TW-S-1` is `act11d0_s01` in `level_act11d0_sub-1-1_end`, `DM-5` after-battle is
+  `level_act9d0_03_end`, `16-3` is `level_main_16-03_beg`, `DV-S-1` is `level/act19side_sub-1-1`).
+- Missing pieces are filled from `story_table.json` triggers `BEFORE_BATTLE` / `AFTER_BATTLE`
+  via `trigger.key` → `stageId` in `stage_table.json` → `code` (not by file stem), with the
+  chapter taken from `activities/<act>/…` or `obt/main/level_*_<N>-…`.
+- Each entry is `{ beg, end }`: `beg` is the pre-battle scene (or the single scene of an
+  interlude), `end` the post-battle one; either may be `null`. If both point to the same file,
+  `end` is `null` so the reader does not offer a duplicate scene toggle. Episodes that only
+  have an after-battle scene (`TW-S-1`, `TW-S-2`) keep `beg: null` and open `end`.
+- Interlude codes that repeat across chapters or are blank in CN (`ST-1`…`ST-7` mini-events,
+  `SN-ST-1`…`SN-ST-12`, `ENTRY`) live in `chapterOperations` under `<chapter>|<code>`.
+  The flat `operations` map only includes codes whose scenes are identical across all chapters
+  (or unique to one chapter), so a shared code never resolves to another event's cutscene.
 - The app resolves a tile through `services/story/operationScenes.ts`: `chapterOperations` first,
   then `operations`. A tile is shown **only** when a scene resolves — training (`TR-*`), supply
   (`S*-*`, `H*-*`) and storyless operations are hidden, so a click never lands on an empty reader.
