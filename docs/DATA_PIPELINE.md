@@ -429,3 +429,79 @@ That copy is **Chinese only**, so it is used as a fallback for `zh_CN` (and for
 — otherwise a failed GitHub request would silently cache Chinese text under an
 English key. Both `fetchStoryScript()` and the background sync
 (`storyTextSync.officialUrls()`) follow this rule.
+
+## 5.4 Канал связи «Родоса» (`/terra/channel`) и PC-курсор
+
+### 5.4.1 Почему контент канала не на torappu
+
+Проверка свежей версии torappu (`version id 374`, клиент `2.8.01`, `resVersion 26-12-23-16-37-55-81331393`)
+показала, что внутриигровая «соцсеть» операторов (`罗德岛动态频道` / Rhodes Island Communication Channel)
+в клиенте интегрирована как веб-страница через WebBus:
+
+- `gamedata/excel/gamedata_const.json` → `communicationChannelBusType = "communication_channel"`
+  (рядом с `announceWebBusType = "ak_announcement"`, `gachaLogBusType = "ak_gacha_log"`).
+- В excel-таблицах, AB-бандлах, `main_text.json` и `string_map.txt` нет текстов постов, аватаров канала,
+  фотографий и эмодзи. В датамайне их нет — канал подгружает их со своего веб-бэкенда.
+
+Поэтому тексты, состав публикаций и адреса изображений взяты с публичного зеркала игрового H5-канала —
+страницы **«罗德岛动态频道» на Arknights BWIKI** (`wiki.biligame.com/arknights`), которая синхронизируется
+с CN-каналом (16 постов на момент интеграции: авторы, `Pic.` / `Text.` / `Music.`, `正文`, `封面文字`,
+`封面字号`, `组图`, официальные иконки лайка `未点赞`/`已点赞`, пузыри `全部`/`我的赞`/`筛选`, `封面标志` и 25 эмодзи).
+
+### 5.4.2 Файлы, хранение и правовые ограничения
+
+- `src/data/ridcFeed.json` + типизированная обёртка `src/data/ridcFeed.ts` — встроенный снимок
+  метаданных, переводов и **URL** изображений/аудио для мгновенного старта и офлайн-фолбэка.
+  Компонент — `src/components/CommunicationChannelPage.tsx` (стили — рядом в
+  `CommunicationChannelPage.css`), маршрут `/terra/channel` (`/channel` и `/communication-channel` редиректят туда же).
+- **Автообновление постов** (`src/services/ridcFeedService.ts`): при открытии страницы браузер сам
+  запрашивает `https://wiki.biligame.com/arknights/api.php?action=parse&page=罗德岛动态频道&prop=text&format=json&origin=*`
+  (CORS `*`, запрос идёт напрямую из браузера мимо сервера Vercel — 0 вызовов функций и 0 трафика Vercel).
+  Из HTML одной страницы `DOMParser` достаёт все посты (номер, тип, автора, аватар, обложку, галерею
+  в исходном разрешении через снятие `/thumb/`, `textZh`, `封面文字`/`封面字号`/`封面文字颜色` и `data-src` mp3).
+  Переводы и канонические имена авторов накладываются из `ridcFeed.json` по нормализованному `textZh`
+  (сводится многоточие `...`/`……`) с запасным сопоставлением по `编号`+автору. Новые посты, которых нет
+  в переводах, показываются сразу с китайским оригиналом и исходным именем автора — не ждут релиза;
+  чтобы добавить перевод нового поста, достаточно внести запись в `ridcFeed.json` (`textZh` + `textRu`).
+  Порядок колонок: известные ID держат `RIDC_FEED_COLUMNS`, новые ID выходят сверху (`buildRidcColumns`).
+  Кэш результата — `localStorage` ключ `ridc:live-feed:v1` (TTL 5 минут); при открытии страницы —
+  мгновенный показ снимка/кэша, затем фоновое обновление; при возврате на вкладку — перепроверка не чаще
+  раза в 2 минуты. При ошибке сети, HTTP 567 от WAF или неполном ответе страница остаётся на кэше/снимке.
+- **У себя изображения канала не храним** (`docs/LEGAL.md`): картинки подгружаются браузером через
+  внешний конвертер `images.weserv.nl` (WebP заданной ширины) с автоматическим фолбэком на прямой URL
+  `patchwiki.biligame.com` и `referrerPolicy="no-referrer"`. Префикс
+  `https://patchwiki.biligame.com/images/arknights/` также добавлен в `ALLOWED_PREFIXES` прокси
+  (`server/routes/proxy.ts`), но штатно трафик идёт мимо сервера Vercel.
+- Перевод `textRu` сделан **только с ZH** (`textZh` сохранён). Имена авторов — канон
+  `operator_names_map.json` / `glossary.json` (Мюльсис, Кложер, Африсса, Лето, Аланна, Таймслот,
+  Ханиберри, Кирара, Миртл, Роуп, Поденко, Медик); типографика — `...`, тире `—`.
+  Эмодзи в тексте заменяются официальными иконками канала (`❤️`, `🥰`, `😅` и т.д.).
+- Музыкальный пост (`Music.`, №2 «午夜钟敲十三下» / Monster Siren Records, `塞壬唱片-MSR` в игре):
+  внешне повторяет игру — на карточке обложка `3:2` с центральной серой кнопкой `▶`/`■`, названием и
+  исполнителем; в окне поста — мятная панель `#e8f7f4` с круглым диском, кнопкой `▶`/`■` справа снизу,
+  бирюзовым уголком слева снизу и белой полосой с эквалайзером справа. Аудио **потоком со стороннего CDN**
+  `patchwiki.biligame.com` (`music.audioUrl` из параметра `音频` через `bikit-audio[data-src]`): одиночный
+  `<audio>` на страницу, `preload="none"`, `referrerPolicy="no-referrer"`, без скачивания, без хостинга
+  и без проксирования через Vercel (0 трафика на наш сервер). При закрытии окна звук останавливается.
+  Для `Text.` обложка собирается поверх базового фона из `封面标志` и `封面文字` с `封面字号` и `封面文字颜色`.
+- Лайки — только в `localStorage` под ключом `ridc:liked` (как на зеркале BWIKI). Аккаунтов и серверного
+  счётчика лайков нет, поэтому выдуманные числа лайков не отображаются. Обновление `/privacy` — в
+  `src/components/LegalPage.tsx`.
+
+### 5.4.3 PC-курсор (`mouse/pc_mouse_mgr`)
+
+Префаб `mouse/pc_mouse_mgr` в бандлах torappu найден и прочитан (`mouse_item`, режим `common` с
+выключенным `glow`, `referenceResolution` 1280×720). Он собран из шести слоёв-спрайтов `hand_1..6`
+(объекты `finger_5`, `finger_4`, `finger_3`, `finger_1`, `fingle_2`, `hand`) на `root` внутри `mouse_item`
+(`m_LocalScale = 0.44`). Слои отрисованы по `m_AnchoredPosition` / `m_Pivot` / `m_SizeDelta` в порядке
+иерархии; второй кадр повторяет конечные ключи анимации `mouse_click_in` (масштаб корня `≈0.9566`,
+повороты `finger_1`/`finger_3`/`finger_4`/`finger_5`). Оба кадра вырезаны по общему union-bbox и
+отцентрованы по одному хотспоту.
+
+- Файлы: `public/assets/cursor/rhodes-cursor.png` и `public/assets/cursor/rhodes-cursor-click.png`
+  (67×77 px — 80% от исходного рендера, с мягкой тенью для читаемости на белом фоне, общий хотспот
+  `(10, 9)` — остриё стрелки).
+- Подключение: `src/index.css` (блок `.rhodes-cursor` вне `@layer`, только при
+  `@media (hover: hover) and (pointer: fine)`), класс на `<html>` ставится в `src/main.tsx`.
+  Для текстовых полей и `contenteditable` сохраняется `cursor: text`.
+  Отключение вручную: `localStorage.setItem('rhodes-cursor', 'off')` + перезагрузка.

@@ -59,6 +59,16 @@
       "permanent": false
     },
     {
+      "source": "/channel",
+      "destination": "/terra/channel",
+      "permanent": false
+    },
+    {
+      "source": "/communication-channel",
+      "destination": "/terra/channel",
+      "permanent": false
+    },
+    {
       "source": "/server.ts",
       "destination": "/",
       "permanent": true
@@ -119,6 +129,10 @@
     {
       "source": "/terra",
       "destination": "/terra/index.html"
+    },
+    {
+      "source": "/terra/channel",
+      "destination": "/terra/channel/index.html"
     },
     {
       "source": "/storage",

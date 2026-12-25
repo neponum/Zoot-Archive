@@ -827,3 +827,45 @@
     linear-gradient(120deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03));
   animation: stage-loader-flicker 2.6s steps(1, end) infinite;
 }
+
+/* === Курсор из PC-версии Arknights (mouse/pc_mouse_mgr) ===
+ * Собран из оригинальных спрайтов курсора (режим common / mouse_item):
+ * обычный кадр и кадр нажатия (mouse_click_in) с общим хотспотом (10, 9).
+ * Правила вне @layer — перекрывают Tailwind `cursor-pointer` и прочие
+ * утилитарные курсоры. Включается классом `rhodes-cursor` на <html>. */
+@media (hover: hover) and (pointer: fine) {
+  html.rhodes-cursor,
+  html.rhodes-cursor body,
+  html.rhodes-cursor * {
+    cursor: url('/assets/cursor/rhodes-cursor.png') 10 9, auto;
+  }
+
+  html.rhodes-cursor *:active {
+    cursor: url('/assets/cursor/rhodes-cursor-click.png') 10 9, auto;
+  }
+
+  html.rhodes-cursor input[type='text'],
+  html.rhodes-cursor input[type='search'],
+  html.rhodes-cursor input[type='email'],
+  html.rhodes-cursor input[type='password'],
+  html.rhodes-cursor input[type='number'],
+  html.rhodes-cursor input[type='tel'],
+  html.rhodes-cursor input[type='url'],
+  html.rhodes-cursor textarea,
+  html.rhodes-cursor [contenteditable='true'],
+  html.rhodes-cursor [contenteditable=''] {
+    cursor: text;
+  }
+
+  html.rhodes-cursor input[type='text']:active,
+  html.rhodes-cursor input[type='search']:active,
+  html.rhodes-cursor input[type='email']:active,
+  html.rhodes-cursor input[type='password']:active,
+  html.rhodes-cursor input[type='number']:active,
+  html.rhodes-cursor input[type='tel']:active,
+  html.rhodes-cursor input[type='url']:active,
+  html.rhodes-cursor textarea:active,
+  html.rhodes-cursor [contenteditable='true']:active {
+    cursor: text;
+  }
+}

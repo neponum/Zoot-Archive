@@ -1,0 +1,531 @@
+{
+  "authors": {
+    "podenco": {
+      "name": "Поденко",
+      "nameZh": "波登可",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/6/64/ib8wh5v2a53pvieru0z0f2jm62wcg2h.png",
+      "operatorId": "char_258_podego"
+    },
+    "alanna": {
+      "name": "Аланна",
+      "nameZh": "阿兰娜",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/a/af/94n6qa069kjq8t5z28myt4oug5t9it4.png",
+      "operatorId": "char_4178_alanna"
+    },
+    "tmslot": {
+      "name": "Таймслот",
+      "nameZh": "时隙",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/b/b6/j3wr6m25otdeievl9fkx4izwmksd9zz.png",
+      "operatorId": "char_4236_tmslot"
+    },
+    "muelsyse": {
+      "name": "Мюльсис",
+      "nameZh": "缪尔赛思",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/9/90/ocws9pdmz7d2tpil50bmzl91u0j4z75.png",
+      "operatorId": "char_249_mlyss"
+    },
+    "myrtle": {
+      "name": "Миртл",
+      "nameZh": "桃金娘",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/7/7b/sxwgxzrldertr8m608eyge2zb8xa0y8.png",
+      "operatorId": "char_151_myrtle"
+    },
+    "honeyberry": {
+      "name": "Ханиберри",
+      "nameZh": "蜜莓",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/4/43/bdvhjcofhkkscjiarronrfktpsvf9nx.png",
+      "operatorId": "char_449_glider"
+    },
+    "aphrissa": {
+      "name": "Африсса",
+      "nameZh": "谬因",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/9/98/0cpwspjc5vagevalptty990mzswbxr7.png",
+      "operatorId": "char_4229_aphris"
+    },
+    "rope": {
+      "name": "Роуп",
+      "nameZh": "暗索",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/7/79/pclzgo2yqn0cztn7b526yjhck4xjhnu.png",
+      "operatorId": "char_236_rope"
+    },
+    "leto": {
+      "name": "Лето",
+      "nameZh": "烈夏",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/b/bd/oezdo2fxin90o3kelngvacldsjalhxa.png",
+      "operatorId": "char_194_leto"
+    },
+    "kirara": {
+      "name": "Кирара",
+      "nameZh": "绮良",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/d/da/fqv6gf5xvp43dlz0qmxinxo30yn50ju.png",
+      "operatorId": "char_478_kirara"
+    },
+    "closure": {
+      "name": "Кложер",
+      "nameZh": "可露希尔",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/3/36/o9lbulmp57tmb93epm2uow8wz79wrjf.png",
+      "operatorId": "char_4228_closur"
+    },
+    "medic": {
+      "name": "Медик",
+      "nameZh": "Medic",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/8/8a/5fzp6cwciu3gefg6y2utthc1c5amund.png"
+    },
+    "doctor_mail": {
+      "name": "feed-помощник_DoctorMail",
+      "nameZh": "feed流助手_DoctorMail",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/f/f4/fepuhff7nmepytn3cfb0wq1vfplsgpg.png"
+    },
+    "msr_bot": {
+      "name": "Monster Siren bot",
+      "nameZh": "塞壬唱片bot",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/c/ca/01hd9dmbz2cuuji2r76g7rwwt6uo7xz.png"
+    },
+    "porthole_bot": {
+      "name": "Сквозь иллюминатор bot",
+      "nameZh": "舷窗远眺bot",
+      "avatar": "https://patchwiki.biligame.com/images/arknights/4/4f/d5g9wclh60ug2722emnsupji5k9hv2b.png"
+    }
+  },
+  "emojis": {
+    "❤️": "https://patchwiki.biligame.com/images/arknights/8/84/2al65wg9p2vm1asjaa8v8q7r54ou04p.png",
+    "❤": "https://patchwiki.biligame.com/images/arknights/8/84/2al65wg9p2vm1asjaa8v8q7r54ou04p.png",
+    "😘": "https://patchwiki.biligame.com/images/arknights/5/51/07txeliplaeyw5zg35mvycgnmrf8c0q.png",
+    "🥰": "https://patchwiki.biligame.com/images/arknights/9/98/6a2uakecvmn2enpvpvmi4t5vlfaydrt.png",
+    "👍": "https://patchwiki.biligame.com/images/arknights/3/3c/i4608bafzlcv40uhll7hmxca72mysjz.png",
+    "🙂": "https://patchwiki.biligame.com/images/arknights/7/75/l69eq9jf0e7t6rf92oxcfdh7uettbja.png",
+    "😅": "https://patchwiki.biligame.com/images/arknights/9/92/iowsld5x8hbbp279halnmm5mctxrc4z.png",
+    "😇": "https://patchwiki.biligame.com/images/arknights/9/91/4tdyr1zi2icjtajih1z1jdribmjjhws.png",
+    "😈": "https://patchwiki.biligame.com/images/arknights/d/d0/p6vfdjmaby17rug2g0sh0ffmavqukce.png",
+    "😞": "https://patchwiki.biligame.com/images/arknights/c/c7/594hjv2sz7qe3cm4llyjczvonstztj4.png",
+    "😢": "https://patchwiki.biligame.com/images/arknights/0/0b/coythw9fkg7jcv1i02eolkcb4ylrrzr.png",
+    "😭": "https://patchwiki.biligame.com/images/arknights/1/1f/7isn6rky2u0zggh4jktbfctt22r6s5h.png",
+    "🥺": "https://patchwiki.biligame.com/images/arknights/1/11/18jbk2f0135ruo0rcc08irl8dl6t829.png",
+    "😨": "https://patchwiki.biligame.com/images/arknights/b/b3/4cs6rolkm6wlrzea1bkfhfum2q5sem1.png",
+    "😳": "https://patchwiki.biligame.com/images/arknights/5/5a/sl2c6d05md5rrnpdiy31874fcw9tvtb.png",
+    "🤭": "https://patchwiki.biligame.com/images/arknights/f/fa/ei7d4y81ylvlxetp3o3svbg011xssr3.png",
+    "🤨": "https://patchwiki.biligame.com/images/arknights/3/34/434dtwavhvpuasjark21lsxmnc6398n.png",
+    "😤": "https://patchwiki.biligame.com/images/arknights/c/c5/1dh0z0ajk62v84mr2lojjt7ku4tibt3.png",
+    "😮‍💨": "https://patchwiki.biligame.com/images/arknights/a/a4/3v2v23wq7qb4532qon6lqg2znpdy9lc.png",
+    "🫡": "https://patchwiki.biligame.com/images/arknights/c/ce/iq7p67ct9ahdgp0558440c4lj0xzks3.png",
+    "🤡": "https://patchwiki.biligame.com/images/arknights/7/7e/31toiiw7cqriw7xzcn8qylv94a8hc61.png",
+    "❓": "https://patchwiki.biligame.com/images/arknights/3/39/oh6v5erqepi0u8lupu3o6hzmn2lcuzb.png",
+    "❔": "https://patchwiki.biligame.com/images/arknights/3/39/oh6v5erqepi0u8lupu3o6hzmn2lcuzb.png",
+    "⚡️": "https://patchwiki.biligame.com/images/arknights/0/08/fmq1box7tssmuuumctymcgjlz814lkc.png",
+    "⚡": "https://patchwiki.biligame.com/images/arknights/0/08/fmq1box7tssmuuumctymcgjlz814lkc.png",
+    "🔰": "https://patchwiki.biligame.com/images/arknights/4/44/7c8mlnwtbt1z0z7rn5vzyhpa5e7r4da.png",
+    "🚚": "https://patchwiki.biligame.com/images/arknights/7/78/81jl4fbzqzpowg4x4nsiv8l1vcsvs9c.png",
+    "💈": "https://patchwiki.biligame.com/images/arknights/5/5e/qgfr96v6o2xgq6p3164etivwv66847o.png"
+  },
+  "ui": {
+    "likeOff": "https://patchwiki.biligame.com/images/arknights/4/43/josrjr1xcwfn8uk5v5if22mvlizci56.png",
+    "likeOn": "https://patchwiki.biligame.com/images/arknights/4/4d/4ekruxxgp91org4zm1qieu0y0rkq1u3.png",
+    "filter": "https://patchwiki.biligame.com/images/arknights/b/b8/kv4n5w10sz7cjupy6cupy2qlsy0iyi1.png",
+    "all": "https://patchwiki.biligame.com/images/arknights/d/db/c5hbyg72pa2u8s545c40qmriz39q4uk.png",
+    "favorites": "https://patchwiki.biligame.com/images/arknights/c/cb/tu3prxo5iz85cvpgahhqpd3rigm1cto.png",
+    "doctor": "https://patchwiki.biligame.com/images/arknights/0/0b/myluoj7ikhes3k8cw73jd47b8f18g80.png",
+    "coverLogo": "https://patchwiki.biligame.com/images/arknights/f/ff/egubqobcqf9xdn2wdaf309d3hjlg1sm.png"
+  },
+  "posts": [
+    {
+      "id": "17",
+      "type": "Pic.",
+      "authorId": "porthole_bot",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/d/dd/kmykmffdazy6l3m8tijivhq17d2vzqo.jpg",
+        "w": 2526,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/d/dd/kmykmffdazy6l3m8tijivhq17d2vzqo.jpg",
+          "w": 2526,
+          "h": 1440
+        }
+      ],
+      "textRu": "#СПраздником #ФотоклубРодоса #ПрисланоОператором",
+      "textZh": "#节日快乐 #罗德岛摄影社 #干员投稿"
+    },
+    {
+      "id": "16",
+      "type": "Pic.",
+      "authorId": "podenco",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/6/62/asud3yirzs0ee6rv6pn5p8y0hz6l7ls.png",
+        "w": 1018,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/6/62/asud3yirzs0ee6rv6pn5p8y0hz6l7ls.png",
+          "w": 1018,
+          "h": 1440
+        }
+      ],
+      "textRu": "Хотя сегодняшний букет и чай принёс вам не посланник снежной пустыни, надеюсь, они вам понравятся🥰...",
+      "textZh": "虽然不是由冰原的信使送上，也希望大家喜欢今天的花束和茶🥰……"
+    },
+    {
+      "id": "15",
+      "type": "Pic.",
+      "authorId": "alanna",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/e/ef/a91mxfs0uapzdloal1ytwjf37983b00.jpg",
+        "w": 1019,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/e/ef/a91mxfs0uapzdloal1ytwjf37983b00.jpg",
+          "w": 1019,
+          "h": 1440
+        }
+      ],
+      "textRu": "Новое снаряжение получено! В эти выходные я свободна — кто хочет что-нибудь починить, записывайтесь заранее",
+      "textZh": "新装备到手！本周末有空，要修东西的提前约哦"
+    },
+    {
+      "id": "14",
+      "type": "Pic.",
+      "authorId": "tmslot",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/d/d2/aza8vkcnqmfo1z5ltylziwtypfogiyu.jpg",
+        "w": 1018,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/d/d2/aza8vkcnqmfo1z5ltylziwtypfogiyu.jpg",
+          "w": 1018,
+          "h": 1440
+        }
+      ],
+      "textRu": "Душа всё ещё в Большом каньоне, а тело уже в офисе...🤡🤡🤡\nПусть проект пройдёт гладко — покажу самой себе знак победы!",
+      "textZh": "心还在大峡谷，身已经在办公室了……🤡🤡🤡\n希望项目顺利，对自己比个耶吧！"
+    },
+    {
+      "id": "13",
+      "type": "Pic.",
+      "authorId": "doctor_mail",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/2/28/7jxjlejzlimswm3a16v2q1rwc2myvow.png",
+        "w": 1000,
+        "h": 1000
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/2/28/7jxjlejzlimswm3a16v2q1rwc2myvow.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/9/9d/976ktazai5i7o5pdkks7mwp5rih0vdk.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/7/74/990db1rhzw2npxy775oizdz8jt2cpyc.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/6/66/ojag8npgmbc1fq2m9bixy852w7wz51h.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/2/2a/37obe5nd1w1a4eo3o4cgtyw3tv1o3sd.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/3/3b/qcf4e6kzv2yumx3fme9zpjjlibshm5c.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/3/34/g2pqbvewga18hd7gyu2etympxasz5fv.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/3/37/6r6y5iifdd8tk3p2jegm41hj8g7x4z5.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/f/fc/n5ci0z3c3w89e7bynygph8hyfh1ispg.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/4/4f/23fi2fukzd55k0fby8mfzb9e8mqh0q0.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/f/f6/j6zbv1zvr4yb0ylu2uqxc0iwvk79dv3.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/e/e3/3ax7tw5ojb0zxdzvxptmsg599ynevbi.png",
+          "w": 1000,
+          "h": 1000
+        },
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/b/b2/b5zjv35nogd73isqb5fipsh850qqtwj.png",
+          "w": 1000,
+          "h": 1000
+        }
+      ],
+      "textRu": "<Видно только мне>\n#ИзFeedПомощника",
+      "textZh": "<仅自身可见>\n#来自feed流助手"
+    },
+    {
+      "id": "12",
+      "type": "Text.",
+      "authorId": "doctor_mail",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/8/86/anoo6l36c7v3qscp12wk4w1vtk53yoa.png",
+        "w": 1308,
+        "h": 899
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/8/86/anoo6l36c7v3qscp12wk4w1vtk53yoa.png",
+          "w": 1308,
+          "h": 899
+        }
+      ],
+      "textRu": "<Видно только мне>\nПо словам Кложер, если настроить этого feed-помощника, в канале связи можно будет листать рабочую почту...\n...И откуда у неё вообще взялась мысль, что люди хотят читать рабочие сообщения в соцсети?\nПосле теста скажу ей, что с такого плагина точно не заработать на подписках...\nВ общем, сначала проверим, как работают правила пересылки.\n#ИзFeedПомощника",
+      "textZh": "<仅自身可见>\n按照可露希尔的说法，设置好这个feed流助手就能在动态频道里刷工作邮件了……\n……到底是什么让她产生了这种想法，觉得人会想在社交软件里刷工作消息？\n测试完就告诉她这种插件不可能赚到订阅收入吧……\n总之，先测试一下转发规则是否正常运作。\n#来自feed流助手",
+      "wide": true,
+      "coverText": "Rhodes Island",
+      "coverFontSize": 45
+    },
+    {
+      "id": "11",
+      "type": "Pic.",
+      "authorId": "muelsyse",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/0/09/68sm409nmvejp4s83kyqbtgqe68fvkw.jpg",
+        "w": 1018,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/0/09/68sm409nmvejp4s83kyqbtgqe68fvkw.jpg",
+          "w": 1018,
+          "h": 1440
+        }
+      ],
+      "textRu": "😘",
+      "textZh": "😘"
+    },
+    {
+      "id": "10",
+      "type": "Pic.",
+      "authorId": "myrtle",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/2/20/du5xxkflz2fjluc6lod7fqakyzxt83y.jpg",
+        "w": 1018,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/2/20/du5xxkflz2fjluc6lod7fqakyzxt83y.jpg",
+          "w": 1018,
+          "h": 1440
+        }
+      ],
+      "textRu": "Хе-хе, кто здесь самый крутой генералиссимус, и так видно👍👍",
+      "textZh": "哼哼，谁才是最厉害的大将军，一看就知道👍👍"
+    },
+    {
+      "id": "9",
+      "type": "Pic.",
+      "authorId": "honeyberry",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/1/1a/rymtsefsby842729xx8xgmshd30ah7j.jpg",
+        "w": 1018,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/1/1a/rymtsefsby842729xx8xgmshd30ah7j.jpg",
+          "w": 1018,
+          "h": 1440
+        }
+      ],
+      "textRu": "— Что лежит в сумке у Дока?\nПомимо обычных лекарств, он всегда носит с собой конфеты и сухофрукты, чтобы быстро восстановить силы~ Особенно рекомендую сушёные ягоды: берите их с собой в поездки — они и полезные, и... очень вкусные, хи-хи...\n#ПолезныеНаходки",
+      "textZh": "——医生包里有什么？\n除了常用药品，其实还会随身携带快速补充能量的糖果和果干哦~强烈推荐莓果干，大家出行的时候也可以带上，不仅对身体好，而且……特别好吃，嘿嘿……\n#好物推荐"
+    },
+    {
+      "id": "8",
+      "type": "Pic.",
+      "authorId": "aphrissa",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/e/ee/cymi2xpin00fb4d5oqo03cftcyavdpf.png",
+        "w": 1080,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/e/ee/cymi2xpin00fb4d5oqo03cftcyavdpf.png",
+          "w": 1080,
+          "h": 1440
+        }
+      ],
+      "textRu": "Котик, который хорошо принимает лекарства, получит награду🤭 Ну как? Вылитая я, правда?",
+      "textZh": "好好吃药的小猫会得到奖励哦🤭怎么样，和本人一模一样吧？"
+    },
+    {
+      "id": "7",
+      "type": "Text.",
+      "authorId": "medic",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/8/86/anoo6l36c7v3qscp12wk4w1vtk53yoa.png",
+        "w": 1308,
+        "h": 899
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/8/86/anoo6l36c7v3qscp12wk4w1vtk53yoa.png",
+          "w": 1308,
+          "h": 899
+        }
+      ],
+      "textRu": "Совет от медицинского отдела:\nРегулярно проверяйте аварийные аптечки в своих каютах, следите за сроками годности лекарств и вовремя подавайте заявки на пополнение. Рекомендуем проверять хотя бы раз в неделю!\n#ТестовыйТекст #ПравдаМожноПисатьЧтоУгодно #ЛадноЛучшеЧтоНибудьПолезное #ЕслиСовсемПрижмётВозьмитеУСоседей #ТолькоНеЗабудьтеВернуть #СколькоВообщеТеговМожноПоставить #ВсёРавноЭтоТестТакЧтоПопробуем",
+      "textZh": "医疗部小提示：\n请定期检查自己宿舍中的应急药物箱，确认药物有效期，及时申请补充更新。推荐每周至少检查一次哦！\n#测试文本 #真的写什么都可以吗 #还是写点有用的事吧 #实在急用可以拿隔壁的 #要记得还 #最多可以打多少标签啊 #反正是测试让我试试看",
+      "wide": true,
+      "coverText": "Medical Department\n(Custom Location)",
+      "coverFontSize": 38
+    },
+    {
+      "id": "6",
+      "type": "Pic.",
+      "authorId": "closure",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/1/1f/cy0phc9j5peiza6mwuk3q5ru91u0jbs.png",
+        "w": 1080,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/1/1f/cy0phc9j5peiza6mwuk3q5ru91u0jbs.png",
+          "w": 1080,
+          "h": 1440
+        }
+      ],
+      "textRu": "Канал связи «Родоса» официально открыт! Теперь здесь можно делиться жизненными новостями и весёлыми историями😘 Внимание: канал работает во внутренней сети «Родоса» и действует по системе кодовых имён🫡\nКстати, вы сегодня уже видели Амию? Если нет — то теперь видели. Ну что ж, до следующегоaw!:s#ДоброПожаловатьВКанал'y@r;...k,,",
+      "textZh": "罗德岛动态频道正式开放！以后大家可以在这里分享生活动态和日常趣事😘 注意动态频道属于罗德岛内网，也是实代号制哦🫡\n对了大家今天见过阿米娅了吗没有的话现在你见到了那我们下次aw!:s#欢迎大家以后也'y@r；……k，，"
+    },
+    {
+      "id": "5",
+      "type": "Pic.",
+      "authorId": "kirara",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/1/13/9n6r8ms3gco78is1el2pcy3vn6h1efj.png",
+        "w": 1080,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/1/13/9n6r8ms3gco78is1el2pcy3vn6h1efj.png",
+          "w": 1080,
+          "h": 1440
+        }
+      ],
+      "textRu": "Появилась фотокабина для наклеек...⚡ ⚡ ⚡",
+      "textZh": "出现了，大头贴机器...⚡ ⚡ ⚡"
+    },
+    {
+      "id": "4",
+      "type": "Pic.",
+      "authorId": "leto",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/6/69/6z2idicwuki8wjdwqhf25y4pr6bymfp.png",
+        "w": 1018,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/6/69/6z2idicwuki8wjdwqhf25y4pr6bymfp.png",
+          "w": 1018,
+          "h": 1440
+        }
+      ],
+      "textRu": "❤️❤️❤️",
+      "textZh": "❤️❤️❤️"
+    },
+    {
+      "id": "3",
+      "type": "Pic.",
+      "authorId": "rope",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/d/d3/9mn0j1zkpsv5jqvy8p4vssbxj7llysv.png",
+        "w": 1080,
+        "h": 1440
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/d/d3/9mn0j1zkpsv5jqvy8p4vssbxj7llysv.png",
+          "w": 1080,
+          "h": 1440
+        }
+      ],
+      "textRu": "Ха-ха😅 таю, словно крем",
+      "textZh": "哈哈😅如奶油般化开"
+    },
+    {
+      "id": "2",
+      "type": "Music.",
+      "authorId": "msr_bot",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/d/d7/gwfsn8e5n0nh2czkexl01qjxxnore89.jpg",
+        "w": 640,
+        "h": 640
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/d/d7/gwfsn8e5n0nh2czkexl01qjxxnore89.jpg",
+          "w": 640,
+          "h": 640
+        }
+      ],
+      "textRu": "Полночный колокол бьёт тринадцать раз\nMonster Siren Records",
+      "textZh": "午夜钟敲十三下\n塞壬唱片-MSR",
+      "wide": true,
+      "music": {
+        "title": "午夜钟敲十三下",
+        "titleRu": "Полночный колокол бьёт тринадцать раз",
+        "artistZh": "塞壬唱片-MSR",
+        "artistRu": "Monster Siren Records",
+        "audioUrl": "https://patchwiki.biligame.com/images/arknights/c/c7/m8s0sir32lkl16viyawaedytnhn12bk.mp3"
+      }
+    },
+    {
+      "id": "1",
+      "type": "Text.",
+      "authorId": "closure",
+      "cover": {
+        "src": "https://patchwiki.biligame.com/images/arknights/8/86/anoo6l36c7v3qscp12wk4w1vtk53yoa.png",
+        "w": 1308,
+        "h": 899
+      },
+      "images": [
+        {
+          "src": "https://patchwiki.biligame.com/images/arknights/8/86/anoo6l36c7v3qscp12wk4w1vtk53yoa.png",
+          "w": 1308,
+          "h": 899
+        }
+      ],
+      "textRu": "Огромная новость❤️! Канал связи заключил эпическое сотрудничество с известной транснациональной корпорацией Терры! С сегодняшнего дня все оперативники «Родоса» могут слушать новинки Monster Siren прямо в канале через @Monster Siren bot🥰 Старый друг «Родоса» щедро передал пять альбомов с автографами: в течение недели их можно выиграть, если поставить лайк @Monster Siren bot🥰 Давайте вместе поблагодарим господина Эмперора, который не желает называть своё имя❤️!",
+      "textZh": "巨大好消息❤️！动态频道和泰拉知名跨国公司达成史诗级合作！从今天起所有罗德岛干员可以在动态频道通过@塞壬唱片bot 试听塞壬唱片新曲啦🥰一位罗德岛的老朋友还慷慨地提供了五张签名专辑，一周内给@塞壬唱片bot 点赞即可抽取哦🥰我们一起来感谢不愿透露姓名的大帝先生吧❤️！",
+      "wide": true,
+      "coverText": "Rhodes Island",
+      "coverFontSize": 45
+    }
+  ]
+}

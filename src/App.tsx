@@ -60,6 +60,11 @@ const LegalPage = React.lazy(() =>
 const StoragePage = React.lazy(() =>
   import('./components/StoragePage').then((m) => ({ default: m.StoragePage }))
 );
+const CommunicationChannelPage = React.lazy(() =>
+  import('./components/CommunicationChannelPage').then((m) => ({
+    default: m.CommunicationChannelPage,
+  }))
+);
 /** Заглушка на время загрузки чанка — главный экран с мерцанием MONSTER. */
 const RouteFallback = () => <StageLoader />;
 
@@ -580,6 +585,16 @@ function EventChapterRedirect() {
   );
 }
 
+function ChannelRedirect() {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={{ pathname: '/terra/channel', hash: location.hash }}
+      replace
+    />
+  );
+}
+
 function AppContent() {
   const location = useLocation();
 
@@ -676,6 +691,9 @@ function AppContent() {
             <Route path="/export" element={<Navigate to="/translate" replace />} />
             <Route path="/integrated-strategies" element={<IntegratedStrategiesPage />} />
             <Route path="/terra" element={<TerraPage />} />
+            <Route path="/terra/channel" element={<CommunicationChannelPage />} />
+            <Route path="/channel" element={<ChannelRedirect />} />
+            <Route path="/communication-channel" element={<ChannelRedirect />} />
             <Route path="/reclamation-algorithm" element={<ReclamationAlgorithmRoute />} />
             <Route path="/operators" element={<OperatorArchiveRoute />} />
             <Route path="/operators/:operatorId" element={<OperatorArchiveRoute />} />

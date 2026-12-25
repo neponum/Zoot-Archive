@@ -16,6 +16,17 @@ import { attachServiceWorker, startUpdateWatcher } from './utils/appUpdate';
 // ещё до монтирования React — без вспышки главной страницы.
 applySubdomainRedirect();
 
+// Курсор из PC-версии игры (mouse/pc_mouse_mgr). Включается по умолчанию
+// на устройствах с точным указателем (медиа-запрос в index.css отсекает тач).
+// Отключение: localStorage.setItem('rhodes-cursor', 'off').
+try {
+  if (localStorage.getItem('rhodes-cursor') !== 'off') {
+    document.documentElement.classList.add('rhodes-cursor');
+  }
+} catch {
+  document.documentElement.classList.add('rhodes-cursor');
+}
+
 // До первого рендера: в Android-ландшафте включаем десктопный viewport,
 // чтобы не было вспышки мобильной раскладки.
 applyNativeViewport();

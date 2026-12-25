@@ -187,6 +187,19 @@ export const STATIC_ROUTE_SEO: Record<string, RouteSeo> = {
     priority: 0.3,
     navLabel: { ru: 'Терра', en: 'Terra' },
   },
+  '/terra/channel': {
+    title: {
+      ru: 'Канал связи «Родоса» — публикации оперативников Arknights',
+      en: 'Rhodes Island Communication Channel — Arknights operator posts',
+    },
+    description: {
+      ru: 'Канал связи «Родоса» (罗德岛动态频道) на русском: публикации, фотографии и записи оперативников Arknights с переводом по китайскому оригиналу и лайки в браузере.',
+      en: 'Rhodes Island Communication Channel: everyday posts, photos and notes by Arknights operators with Russian fan translations and local likes.',
+    },
+    changefreq: 'weekly',
+    priority: 0.7,
+    navLabel: { ru: 'Канал связи', en: 'Channel' },
+  },
   '/storage': {
     title: {
       ru: 'Хранилище — офлайн-тексты',

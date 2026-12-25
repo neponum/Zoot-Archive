@@ -20,6 +20,7 @@ const ALLOWED_PREFIXES = [
   'https://raw.githubusercontent.com/Aceship/AN-EN-Tags/master/',
   'https://torappu.prts.wiki/',
   'https://prts.wiki/',
+  'https://patchwiki.biligame.com/images/arknights/',
   'https://monster-siren.hypergryph.com/',
   'https://web.hycdn.cn/'
 ];
