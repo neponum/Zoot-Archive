@@ -7,7 +7,6 @@ import { fetchChapterList } from './services/storyService';
 import { ToastProvider } from './components/ui/Toast';
 import { ConfirmProvider } from './components/ui/ConfirmDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { TerraPage } from './components/TerraPage';
 import { TranslationRepoPage } from './components/translation/TranslationRepoPage';
 import type { StoryOperationBrief } from './components/MainThemeStoryView';
 import STORY_OPERATION_DESCRIPTIONS_RU from './data/storyOperationDescriptionsRu.json';
@@ -690,7 +689,8 @@ function AppContent() {
             <Route path="/translate/*" element={<TranslationRepoPage />} />
             <Route path="/export" element={<Navigate to="/translate" replace />} />
             <Route path="/integrated-strategies" element={<IntegratedStrategiesPage />} />
-            <Route path="/terra" element={<TerraPage />} />
+            <Route path="/terra" element={<MonsterTextStage />} />
+            <Route path="/terra/book" element={<Navigate to="/terra" replace />} />
             <Route path="/terra/channel" element={<CommunicationChannelPage />} />
             <Route path="/channel" element={<ChannelRedirect />} />
             <Route path="/communication-channel" element={<ChannelRedirect />} />

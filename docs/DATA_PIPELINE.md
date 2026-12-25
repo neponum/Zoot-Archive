@@ -454,6 +454,8 @@ English key. Both `fetchStoryScript()` and the background sync
   метаданных, переводов и **URL** изображений/аудио для мгновенного старта и офлайн-фолбэка.
   Компонент — `src/components/CommunicationChannelPage.tsx` (стили — рядом в
   `CommunicationChannelPage.css`), маршрут `/terra/channel` (`/channel` и `/communication-channel` редиректят туда же).
+  На `/terra` — хаб в стиле экрана терминала (`MonsterTextStage` в режиме хаба) с карточкой канала связи;
+  карточка книги и сама книга (`TerraPage`) сюда не входят — `/terra/book` редиректит на `/terra`.
 - **Автообновление постов** (`src/services/ridcFeedService.ts`): при открытии страницы браузер сам
   запрашивает `https://wiki.biligame.com/arknights/api.php?action=parse&page=罗德岛动态频道&prop=text&format=json&origin=*`
   (CORS `*`, запрос идёт напрямую из браузера мимо сервера Vercel — 0 вызовов функций и 0 трафика Vercel).

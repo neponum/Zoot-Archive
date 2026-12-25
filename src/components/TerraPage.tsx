@@ -88,15 +88,6 @@ export const TerraPage: React.FC = () => {
                 : 'Refreshing the page every day is pointless — I will let you know when it is ready.'}
             </p>
 
-            <button
-              type="button"
-              onClick={() => navigate('/terra/channel')}
-              className="mt-5 inline-flex items-center gap-3 border-2 border-[#141414] bg-[#141414] px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-[0.14em] text-white transition-colors hover:bg-white hover:text-[#141414] cursor-pointer"
-            >
-              <span>{isRu ? 'Канал связи «Родоса»' : 'Communication Channel'}</span>
-              <span aria-hidden="true">→</span>
-            </button>
-
             {/* Хвостик: снизу к голове на мобильном, справа к лицу на десктопе */}
             <span
               aria-hidden="true"

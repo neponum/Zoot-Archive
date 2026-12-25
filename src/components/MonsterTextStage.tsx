@@ -14,10 +14,15 @@ import {
 
 /** Куда ведёт каждый пункт меню. */
 /** Карточки терминала открывают свои экраны. */
-const TERMINAL_CARD_ROUTES: Record<TerminalCardConfig['id'], string> = {
+const TERMINAL_CARD_ROUTES: Record<string, string> = {
   story: '/story',
   integrated_strategies: '/integrated-strategies',
   reclamation_algorithm: '/reclamation-algorithm',
+};
+
+/** Карточки хаба «Терры»: внутриигровой канал связи. */
+const TERRA_HUB_ROUTES: Record<string, string> = {
+  terra_channel: '/terra/channel',
 };
 
 const NAV_ROUTES: Partial<Record<StageNavId, string>> = {
@@ -31,10 +36,11 @@ const NAV_ROUTES: Partial<Record<StageNavId, string>> = {
 const NAV_BY_PATH: Record<string, StageNavId> = {
   '/operators': 'operator',
   '/terminal': 'terminal',
+  '/terra': 'terra',
 };
 
 interface TerminalCardConfig {
-  id: 'story' | 'integrated_strategies' | 'reclamation_algorithm';
+  id: string;
   label: string;
   logoSrc: string;
   logoFilter: string;
@@ -82,6 +88,22 @@ const TERMINAL_CARDS: TerminalCardConfig[] = [
     titleColorClass: 'text-[#bdbab2]/72',
     images: [
       'https://raw.githubusercontent.com/neponum/zoot-data/main/banners/RA_2_vertical.png',
+    ],
+  },
+];
+
+const TERRA_HUB_CARDS: TerminalCardConfig[] = [
+  {
+    id: 'terra_channel',
+    label: '//RHODES ISLAND CHANNEL',
+    logoSrc:
+      'https://patchwiki.biligame.com/images/arknights/f/ff/egubqobcqf9xdn2wdaf309d3hjlg1sm.png',
+    logoFilter:
+      'brightness(0) saturate(100%) invert(68%) sepia(98%) saturate(490%) hue-rotate(131deg) brightness(97%) contrast(56%)',
+    titleLines: ['КАНАЛ СВЯЗИ', '«РОДОСА»'],
+    titleColorClass: 'text-[#24cece]',
+    images: [
+      'https://images.weserv.nl/?url=https%3A%2F%2Fpatchwiki.biligame.com%2Fimages%2Farknights%2F8%2F86%2Fanoo6l36c7v3qscp12wk4w1vtk53yoa.png&w=900&output=webp&q=85',
     ],
   },
 ];
@@ -157,6 +179,10 @@ export const MonsterTextStage: React.FC = () => {
 
   const activeNav = NAV_BY_PATH[location.pathname] ?? null;
   const isTerminalPage = activeNav === 'terminal';
+  const isTerraHub = activeNav === 'terra';
+  const isPortalView = isTerminalPage || isTerraHub;
+  const portalCards = isTerraHub ? TERRA_HUB_CARDS : TERMINAL_CARDS;
+  const portalRoutes = isTerraHub ? TERRA_HUB_ROUTES : TERMINAL_CARD_ROUTES;
 
   const handleNavSelect = (id: StageNavId) => {
     const route = NAV_ROUTES[id];
@@ -172,9 +198,9 @@ export const MonsterTextStage: React.FC = () => {
           videoRef.current.play().catch(() => {});
         }
       }}
-      style={{ backgroundColor: isTerminalPage ? '#d8dada' : MONSTER_BG_HEX }}
+      style={{ backgroundColor: isPortalView ? '#d8dada' : MONSTER_BG_HEX }}
       className={`relative w-screen min-h-screen md:h-screen flex flex-col justify-center select-none transition-colors duration-300 ${
-        isTerminalPage
+        isPortalView
           ? 'items-stretch overflow-hidden px-0'
           : 'items-center overflow-x-hidden md:overflow-hidden px-4 sm:px-8'
       }`}
@@ -182,12 +208,12 @@ export const MonsterTextStage: React.FC = () => {
       <StageHeader
         locale={locale}
         activeNav={activeNav}
-        theme={isTerminalPage ? 'light' : 'dark'}
+        theme={isPortalView ? 'light' : 'dark'}
         onNavSelect={handleNavSelect}
         onEmblemClick={() => navigate('/')}
       />
 
-      {isTerminalPage ? (
+      {isPortalView ? (
         <>
         {/* TERMINAL (мобильный): карточки столбиком, каждая во всю ширину экрана */}
         <section
@@ -198,11 +224,11 @@ export const MonsterTextStage: React.FC = () => {
               'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.38) 0%, rgba(196,199,199,0.28) 100%)',
           }}
         >
-          {TERMINAL_CARDS.map((card) => (
+          {portalCards.map((card) => (
             <div key={card.id} className="flex w-full flex-col items-center">
               <TerminalCardButton
                 card={card}
-                onClick={() => navigate(TERMINAL_CARD_ROUTES[card.id])}
+                onClick={() => navigate(portalRoutes[card.id])}
                 className="w-full aspect-[470/326] rounded-[6px]"
               />
               <span
@@ -220,12 +246,12 @@ export const MonsterTextStage: React.FC = () => {
 
         {/* TERMINAL VIEW: Exact 1:1 block geometry & font matching image_aaacc883.png with horizontal scroll to the right */}
         <section
-          aria-label="Terminal"
-          onWheel={(e) => {
+          aria-label={isTerraHub ? 'Terra' : 'Terminal'}
+          onWheel={isTerminalPage ? (e) => {
             if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
               e.currentTarget.scrollLeft += e.deltaY;
             }
-          }}
+          } : undefined}
           className="scrollbar-terminal relative hidden md:flex w-screen h-screen overflow-x-auto overflow-y-hidden items-center"
         >
           {/* Fixed viewport edge vignette matching the dark left/right borders of image_aaacc883.png */}
@@ -239,7 +265,13 @@ export const MonsterTextStage: React.FC = () => {
           />
 
           {/* Scrollable horizontal canvas holding concrete wall + 3 exact-sized blocks */}
-          <div className="relative flex items-center shrink-0 min-w-max h-full pt-14 pl-[max(175px,13.67vw)] pr-[max(155px,12.11vw)]">
+          <div
+            className={
+              isTerraHub
+                ? 'relative flex items-center justify-center w-full h-full pt-14 px-8'
+                : 'relative flex items-center shrink-0 min-w-max h-full pt-14 pl-[max(175px,13.67vw)] pr-[max(155px,12.11vw)]'
+            }
+          >
             {/* Concrete slab horizontal seam lines across the entire scrollable width */}
             <div
               className="absolute inset-0 pointer-events-none"
@@ -286,11 +318,11 @@ export const MonsterTextStage: React.FC = () => {
 
             {/* 3 Blocks Row: exact 1:1 dimensions and 17px/1.33vw card gap from image_aaacc883.png */}
             <div className="relative z-20 flex items-center gap-[max(17px,1.33vw)] shrink-0">
-              {TERMINAL_CARDS.map((card, idx) => {
+              {portalCards.map((card, idx) => {
                 return (
                   <div
                     key={card.id}
-                    className="relative w-[max(470px,36.72vw)] shrink-0 flex flex-col items-center justify-center"
+                    className={`relative ${isTerraHub ? 'w-[max(420px,31vw)]' : 'w-[max(470px,36.72vw)]'} shrink-0 flex flex-col items-center justify-center`}
                   >
                     {/* Vertical concrete joint line in the gap between adjacent blocks (matching x=648 in reference) */}
                     {idx > 0 && (
@@ -306,7 +338,7 @@ export const MonsterTextStage: React.FC = () => {
                       {/* Image-Button Card: 470x326 aspect ratio, overhangs pedestal equally on left & right */}
                       <TerminalCardButton
                         card={card}
-                        onClick={() => navigate(TERMINAL_CARD_ROUTES[card.id])}
+                        onClick={() => navigate(portalRoutes[card.id])}
                         className="w-[119.59%] aspect-[470/326] rounded-[6px]"
                       />
 

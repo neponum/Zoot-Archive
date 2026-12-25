@@ -175,16 +175,15 @@ export const STATIC_ROUTE_SEO: Record<string, RouteSeo> = {
   },
   '/terra': {
     title: {
-      ru: 'Терра — мир Arknights',
-      en: 'Terra — the world of Arknights',
+      ru: 'Терра — канал связи «Родоса» Arknights',
+      en: 'Terra — Rhodes Island Communication Channel (Arknights)',
     },
     description: {
-      ru: 'Раздел о мире Терры в Arknights: карта, хронология и досье регионов. Раздел ещё в разработке.',
-      en: 'A section about the world of Terra in Arknights: map, timeline and region dossiers. Still under construction.',
+      ru: 'Раздел «Терра» на rhodes.monster: вход в канал связи «Родоса» с публикациями оперативников Arknights на русском языке.',
+      en: 'Terra section on rhodes.monster: entry to the Rhodes Island Communication Channel with Arknights operator posts in Russian.',
     },
-    noindex: true,
-    changefreq: 'monthly',
-    priority: 0.3,
+    changefreq: 'weekly',
+    priority: 0.8,
     navLabel: { ru: 'Терра', en: 'Terra' },
   },
   '/terra/channel': {
