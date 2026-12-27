@@ -17,7 +17,7 @@ import { useInstallPrompt } from '../hooks/useInstallPrompt';
  * добавлен последней строкой — он не сдвигает основную композицию.
  */
 
-type SocialId = 'discord' | 'skport' | 'github';
+type SocialId = 'discord' | 'skport' | 'github' | 'x';
 
 interface SocialItem {
   id: SocialId;
@@ -27,9 +27,19 @@ interface SocialItem {
 
 const SOCIAL_BUTTONS: SocialItem[] = [
   { id: 'discord', label: 'Discord', href: LEGAL_CONFIG.discordInvite },
-  { id: 'skport', label: 'SKPORT', href: 'https://www.skport.com' },
+  { id: 'skport', label: 'SKPORT', href: 'https://www.skport.com/profile?id=9963327784768' },
   { id: 'github', label: 'GitHub', href: LEGAL_CONFIG.repository },
+  { id: 'x', label: 'X', href: 'https://x.com/num4ar' },
 ];
+
+/** Подпись X с пояснением бывшего названия — на языке интерфейса. */
+const X_LABEL: Record<StageLocale, string> = {
+  ru: 'X (ранее Twitter)',
+  en: 'X (formerly Twitter)',
+  zh: 'X（原 Twitter）',
+  ja: 'X（旧 Twitter）',
+  ko: 'X (이전 Twitter)',
+};
 
 const SocialIcon: React.FC<{ id: SocialId }> = ({ id }) => {
   if (id === 'discord') {
@@ -42,6 +52,14 @@ const SocialIcon: React.FC<{ id: SocialId }> = ({ id }) => {
 
   if (id === 'skport') {
     return <img src="/assets/skport_bunny.png" alt="SKPORT" className="w-4 h-4 object-contain shrink-0" />;
+  }
+
+  if (id === 'x') {
+    return (
+      <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
+        <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+      </svg>
+    );
   }
 
   return (
@@ -106,7 +124,7 @@ export const StageFooter: React.FC<StageFooterProps> = ({
             }`}
           >
             <SocialIcon id={social.id} />
-            <span>{social.label}</span>
+            <span>{social.id === 'x' ? X_LABEL[locale] : social.label}</span>
           </a>
         ))}
 
