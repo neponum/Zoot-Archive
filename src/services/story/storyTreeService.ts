@@ -590,8 +590,8 @@ export function findStoryTranslator(
  * зеркала), и без кэша глава открывалась в 60+ лишних 404. Отрицательный
  * результат живёт 6 часов: если перевод добавят, он появится в тот же день.
  */
-const TRANSLATION_PROBE_KEY = 'arknights_translation_probes_v1';
-const TRANSLATION_PROBE_TTL_MS = 6 * 60 * 60 * 1000;
+const TRANSLATION_PROBE_KEY = 'arknights_translation_probes_v2';
+const TRANSLATION_PROBE_TTL_MS = 30 * 60 * 1000;
 
 type TranslationProbe = { has: boolean; at: number };
 
@@ -936,9 +936,21 @@ export async function fetchStoryScript(storyPath: string, langOverride?: Languag
 
       let csvText: string | null = null;
 
-      // Недавно проверяли и не нашли — не тратим полсотни запросов повторно.
-      if (readProbe(probeKey) !== false) {
-        // 1. Уже скачанное — мгновенно, даже без сети.
+      // Свежий перевод важнее старого кэша: пустой CSV-шаблон, закэшированный
+      // до перевода, иначе навсегда перекрывает русский текст. Сеть — первым
+      // источником, CacheService — офлайн-фолбэк. На отрицательный probe не
+      // опираемся, чтобы только что добавленный перевод открывался сразу.
+      const found = await firstWorking(csvUrls, 1, async (csvUrl) => {
+        const response = await fetchWithTimeout(csvUrl, { cache: 'no-cache' }, 5000);
+        if (!response.ok) return null;
+        const fresh = await response.text();
+        if (isBadScriptText(fresh)) return null;
+        await CacheService.cacheText(csvUrl, fresh);
+        return fresh;
+      });
+      if (found) csvText = found.value;
+
+      if (!csvText) {
         for (const csvUrl of csvUrls) {
           const cached = await CacheService.getCachedText(csvUrl);
           if (cached && !isBadScriptText(cached)) {
@@ -946,23 +958,9 @@ export async function fetchStoryScript(storyPath: string, langOverride?: Languag
             break;
           }
         }
-
-        // 2. Раскладки проверяем по очереди: актуальная почти всегда первая,
-        //    остальные нужны только для старых загрузок Discord-бота.
-        if (!csvText) {
-          const found = await firstWorking(csvUrls, 1, async (csvUrl) => {
-            const response = await fetchWithTimeout(csvUrl, { cache: 'no-cache' }, 8000);
-            if (!response.ok) return null;
-            const fresh = await response.text();
-            if (isBadScriptText(fresh)) return null;
-            await CacheService.cacheText(csvUrl, fresh);
-            return fresh;
-          });
-          if (found) csvText = found.value;
-        }
-
-        rememberProbe(probeKey, Boolean(csvText));
       }
+
+      rememberProbe(probeKey, Boolean(csvText));
 
       if (!csvText) {
         return originalScript;
