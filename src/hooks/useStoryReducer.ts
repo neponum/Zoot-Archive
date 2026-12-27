@@ -52,6 +52,12 @@ export interface StoryActiveEffect {
   fadeType?: string;
   /** Ключ эффекта: `[finisheffect(key=…)]` матчится по нему. */
   key?: string;
+  /** Поворот эффекта по Z (градусы, `roz`), как в скрипте. */
+  roz?: number;
+  rox?: number;
+  roy?: number;
+  /** Отражение эффекта (`flip`). */
+  flip?: boolean | number;
 }
 
 export interface StoryState {
@@ -126,8 +132,9 @@ export type StoryAction =
   | { type: 'SET_FLASH'; payload: { active: boolean, duration: number } }
   | { type: 'SET_CAMERA_EFFECT'; payload: { effect: string; duration: number; amount: number } | null }
   | { type: 'SET_BG_EFFECT'; payload: { effect: StoryBgEffect | null; clearLayer?: number } | StoryBgEffect | null }
+  | { type: 'REMOVE_BG_EFFECT'; payload: { id: string } }
   | { type: 'ADD_EFFECT'; payload: StoryActiveEffect }
-  | { type: 'REMOVE_EFFECT'; payload: string | { key?: string; name?: string } }
+  | { type: 'REMOVE_EFFECT'; payload: string | { id?: string; key?: string; name?: string } }
   | { type: 'CLEAR_EFFECTS' }
   | { type: 'SET_CAMERA_TRANSFORM'; payload: { x?: number; y?: number; scale?: number; duration?: number; ease?: string } | null }
   | { type: 'SET_BLOCKER'; payload: { a: number; r: number; g: number; b: number; duration: number; initr?: number; initg?: number; initb?: number; inita?: number; ease?: string; tweenId?: string; curtain?: { from: number; to: number; direction: number; grad?: boolean } } | null }
@@ -478,14 +485,23 @@ export function storyReducer(state: StoryState, action: StoryAction): StoryState
         ],
       };
     }
-    case 'ADD_EFFECT': {
-      const key = action.payload.name.toLowerCase();
+    case 'REMOVE_BG_EFFECT': {
+      // Одноразовый `[bgeffect]` доиграл сам: снимаем только свой экземпляр,
+      // не трогая новый эффект, который сценарий уже поставил на тот же слой.
+      const removeId = action.payload.id;
       return {
         ...state,
-        activeEffects: [
-          ...state.activeEffects.filter((effect) => effect.name.toLowerCase() !== key),
-          action.payload,
-        ],
+        bgEffects: state.bgEffects.filter((item) => item.id !== removeId),
+      };
+    }
+    case 'ADD_EFFECT': {
+      // Каждый `[effect]` — независимый экземпляр: сценарии ставят несколько
+      // слэшей/выстрелов одного префаба одновременно на разных координатах и
+      // слоях (например, пять `$e_shot_01` подряд или три `$e_talulah_hit`
+      // на одном слое). Дедупликация по имени стирала все, кроме последнего.
+      return {
+        ...state,
+        activeEffects: [...state.activeEffects, action.payload],
       };
     }
     case 'REMOVE_EFFECT': {
@@ -503,6 +519,14 @@ export function storyReducer(state: StoryState, action: StoryAction): StoryState
               normalize(effect.name) !== key &&
               (!effect.key || normalize(effect.key) !== key)
           ),
+        };
+      }
+
+      if (payload.id) {
+        const removeId = payload.id;
+        return {
+          ...state,
+          activeEffects: state.activeEffects.filter((effect) => effect.id !== removeId),
         };
       }
 

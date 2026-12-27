@@ -76,6 +76,8 @@ interface RuntimeSystem {
   subEmitters: Array<{ target: RuntimeSystem; probability: number }>;
   /** Скролл текстуры (`_MainUSpeed`/`_MainVSpeed`), UV/сек. */
   scroll: [number, number];
+  /** Значение `system.elapsed`, после которого система перестаёт выпускать частицы. */
+  emitStopAt: number;
   pattern: CanvasPattern | null;
   /** Trail-модуль: полоса за частицей. */
   trail: {
@@ -116,6 +118,9 @@ function crc32(text: string): number {
  * эффекта) — dissolve-маска отключалась.
  */
 const AMOUNT_ATTRIBUTE = (crc32('_Amount') ^ 0xf0000000) >>> 0;
+/** Альфа `_MainColor` и `_TintColor` в биндингах `m_ColorCurves` клипов Unity. */
+const MAIN_COLOR_ALPHA_ATTRIBUTE = (crc32('_MainColor') ^ 0xa0000000) >>> 0;
+const TINT_COLOR_ALPHA_ATTRIBUTE = (crc32('_TintColor') ^ 0x10000000) >>> 0;
 
 function sampleKeys(keys: Array<[number, number]>, time: number, fallback: number): number {
   if (!keys.length) return fallback;
@@ -150,6 +155,8 @@ interface RuntimeQuad {
   amountKeys: Array<[number, number]> | null;
   /** `_Amount`, на котором запечена маска: относительно него считаем альфу. */
   amountBase: number;
+  /** Кривая альфы материала (`_MainColor.a`/`_TintColor.a`) из клипа эффекта. */
+  opacityKeys: Array<[number, number]> | null;
   /** Длительность клипа: после неё значение держится последним ключом. */
   stop: number;
   /** Скролл текстуры материала (`_MainUSpeed`/`_MainVSpeed`), UV/сек. */
@@ -350,6 +357,167 @@ function spawnValue(curve: FxCurve | null | undefined, fallback = 0): number {
   }
   if (curve.state === 2) return hermite(curve.keys ?? [], Math.random(), curve.scalar);
   return curve.scalar;
+}
+
+/**
+ * Верхняя оценка кривой значения (без случайного розыгрыша и сентинелов Unity).
+ * Учитываем `state` MinMaxCurve: при `state = 0` поле `minScalar` в Unity хранит
+ * старый дефолт (часто 5.0 при реальной константе `scalar = 0.6`), и чтение его
+ * растягивало жизнь искр и слэшей до 5–6 секунд после фактического исчезновения.
+ */
+function estimateMaxCurve(
+  curve: FxCurve | null | undefined,
+  fallback: number
+): number {
+  if (!curve) return fallback;
+  const ok = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && Math.abs(value) < 1e5;
+  const values: number[] = [];
+  if (curve.state === 0) {
+    if (ok(curve.scalar)) values.push(Math.abs(curve.scalar));
+  } else if (curve.state === 1) {
+    if (ok(curve.scalar)) values.push(Math.abs(curve.scalar));
+    if (ok(curve.min)) values.push(Math.abs(curve.min));
+  } else {
+    const lists = curve.state === 3 ? [curve.keys, curve.minKeys] : [curve.keys];
+    for (const list of lists) {
+      for (const key of list ?? []) {
+        if (Array.isArray(key) && ok(key[1])) values.push(Math.abs(key[1]));
+      }
+    }
+    if (!values.length) {
+      if (ok(curve.scalar)) values.push(Math.abs(curve.scalar));
+      if (ok(curve.min)) values.push(Math.abs(curve.min));
+    }
+  }
+  return values.length ? Math.max(...values) : fallback;
+}
+
+/** Контроллер затухания на корневом узле префаба (`_effectDuration`). */
+function rootEffectDuration(bundle: StoryFxBundle): number {
+  const root = bundle.index.prefabs?.[0];
+  for (const component of root?.components ?? []) {
+    const value = (component.fields as Record<string, unknown> | undefined)?._effectDuration;
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 60) {
+      return value;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Окно реальной эмиссии системы внутри одного цикла `duration`.
+ * Системы с `rate = 0` и только burst'ом в `t = 0` выпускают частицы мгновенно,
+ * а не всю `duration`; системы вообще без эмиттера (`emits: false`) не должны
+ * удерживать эффект на экране.
+ */
+function systemEmissionWindow(system: RuntimeSystem): { window: number; emits: boolean } {
+  const duration = Math.max(0.1, system.system.duration || 0.1);
+  const rateMax = estimateMaxCurve(system.system.rate, system.rate);
+  const rateOn =
+    system.rate > 0.01 ||
+    system.rateDistance > 0.01 ||
+    rateMax > 0.01;
+
+  let burstOn = false;
+  let lastBurst = 0;
+  for (const burst of system.system.bursts ?? []) {
+    if (estimateMaxCurve(burst.count, 1) <= 0.01) continue;
+    const t0 = Math.max(0, burst.time || 0);
+    if (t0 >= duration) continue;
+    const cycles = Math.max(1, Math.floor(burst.cycles || 1));
+    const interval = Math.max(0, burst.interval || 0);
+    const lastT = Math.min(duration - 1e-3, t0 + (cycles - 1) * interval);
+    lastBurst = Math.max(lastBurst, lastT);
+    burstOn = true;
+  }
+
+  if (!rateOn && !burstOn) return { window: 0, emits: false };
+  const window = Math.max(rateOn ? duration : 0, burstOn ? lastBurst : 0);
+  return { window, emits: true };
+}
+
+/**
+ * Настраивает окна эмиссии систем (`emitStopAt`) и возвращает срок жизни
+ * одноразового показа либо `null` для бесконечного фонового слота `[bgeffect]`.
+ *
+ * `[bgeffect]` (`bgSlot = true`): префаб с циклическими эмиттерами (огонь, снег,
+ * дым, дисторшн-поля) или чисто квадовый фон живёт, пока его не снимет сценарий.
+ * Префаб только из одноразовых эмиттеров (`$eb_signalInterference`, ветер,
+ * ударная волна) отыгрывает один раз и гаснет — сценарии после него часто не
+ * ставят `[bgeffect]` на том же слое.
+ *
+ * `[effect]` (`bgSlot = false`): всегда конечный срок. В скриптах у тега `[effect]`
+ * не бывает `duration`, а снимающий `[effect]` встречается 5 раз на весь корпус —
+ * поэтому даже префаб с циклящимися частицами (`$e_slash_cross`, `$e_shot_01`,
+ * маски) должен завершиться по таймеру и удалиться, а не висеть до конца главы.
+ */
+function configureLifetime(
+  bundle: StoryFxBundle,
+  systems: RuntimeSystem[],
+  quads: RuntimeQuad[],
+  bgSlot: boolean
+): number | null {
+  const rootDur = rootEffectDuration(bundle);
+  let end = 0;
+  let anyLoopingEmit = false;
+  let anyNonLoopingEmit = false;
+
+  for (const system of systems) {
+    const { window, emits } = systemEmissionWindow(system);
+    const lifeMax = Math.min(8, Math.max(0.05, estimateMaxCurve(system.system.life, 1)));
+    if (!emits) {
+      system.emitStopAt = system.delay;
+      continue;
+    }
+
+    if (system.system.loop) {
+      if (bgSlot) {
+        anyLoopingEmit = true;
+        system.emitStopAt = Infinity;
+        continue;
+      }
+      // Циклящий эмиттер в одноразовом `[effect]`: даём ему окно показа по
+      // контроллеру эффекта (не длиннее 5 с), затем прекращаем выпуск и ждём
+      // недолгого догорания уже выпущенных частиц.
+      const loopWindow =
+        rootDur > 0 ? Math.min(rootDur, Math.max(window, 2.5), 5) : Math.min(window, 5);
+      system.emitStopAt = system.delay + loopWindow;
+      end = Math.max(end, system.emitStopAt + Math.min(lifeMax, 1.2));
+    } else {
+      anyNonLoopingEmit = true;
+      system.emitStopAt = system.delay + window;
+      const trailLife = system.trail ? Math.min(4, system.trail.lifetime) : 0;
+      end = Math.max(end, system.emitStopAt + lifeMax + trailLife * 0.5);
+    }
+  }
+
+  if (bgSlot) {
+    if (anyLoopingEmit || !anyNonLoopingEmit) return null;
+    if (end <= 0) end = rootDur > 0 ? rootDur : 1.5;
+    return Math.min(12, Math.max(1.2, end + 0.15));
+  }
+
+  // Квады `MeshRenderer` — основной слой слэшей и масок: они должны оставаться
+  // на экране до конца своего показа, а не срезаться первым кадром `isIdle`.
+  // Верхняя граница — `_effectDuration` корня, если он задан на префабе.
+  for (const quad of quads) {
+    const rawQLife =
+      quad.amountKeys || quad.opacityKeys
+        ? quad.stop > 0
+          ? quad.stop
+          : 1.5
+        : quad.stop > 0
+          ? Math.min(quad.stop, 6)
+          : rootDur > 0
+            ? rootDur
+            : 1.2;
+    const qLife = rootDur > 0 ? Math.min(rawQLife, rootDur) : Math.min(rawQLife, 12);
+    end = Math.max(end, qLife);
+  }
+
+  if (end <= 0) end = rootDur > 0 ? rootDur : 1.2;
+  return Math.min(12, Math.max(1.0, end + 0.15));
 }
 
 function sampleStops(stops: number[][], t: number, fallback: number[]): number[] {
@@ -659,12 +827,16 @@ function dissolveMask(
   if (!materials || !materialNames?.length) return null;
   for (const name of materialNames) {
     const material = materials[name];
+    const floats = material?.floats;
+    // Явный выключатель растворения в шейдере: текстура `_DissolveTex` в слоте
+    // лежит, но шейдер её не использует.
+    if (floats?._UseDissolveTex === 0 || floats?._ToggleUseDissolve === 0) continue;
     const file = material?.textures?._DissolveTex?.file;
-    const amount = material?.floats?._Amount;
+    const amount = floats?._Amount;
     if (!file || typeof amount !== 'number' || amount <= 0.001) continue;
     const image = bundle.images.get(file);
     if (!image) continue;
-    const border = material?.floats?._BorderWidth;
+    const border = floats?._BorderWidth;
     return {
       image,
       amount,
@@ -679,8 +851,10 @@ function dissolveMaskForMaterial(
   bundle: StoryFxBundle,
   material: FxMaterial | null | undefined
 ): DissolveMask | null {
+  const floats = material?.floats;
+  if (floats?._UseDissolveTex === 0 || floats?._ToggleUseDissolve === 0) return null;
   const file = material?.textures?._DissolveTex?.file;
-  const amount = material?.floats?._Amount;
+  const amount = floats?._Amount;
   if (!file || typeof amount !== 'number' || amount <= 0.001) return null;
   const image = bundle.images.get(file);
   if (!image) return null;
@@ -1084,74 +1258,92 @@ function compileQuads(bundle: StoryFxBundle): RuntimeQuad[] {
   // `index` — это первая материальная дорожка узла.
   const animation = selectAnimation(bundle);
   const amountCurves = new Map<number, { index: number; keys: Array<[number, number]> }>();
+  const mainAlphaCurves = new Map<number, { index: number; keys: Array<[number, number]> }>();
+  const tintAlphaCurves = new Map<number, { index: number; keys: Array<[number, number]> }>();
   let clipStop = 0;
   if (animation) {
     clipStop = Math.max(0, animation.stop || 0);
     for (const curve of animation.curves) {
-      if (curve.attribute !== AMOUNT_ATTRIBUTE) continue;
       if (!curve.keys?.length) continue;
-      const current = amountCurves.get(curve.path);
+      const target =
+        curve.attribute === AMOUNT_ATTRIBUTE
+          ? amountCurves
+          : curve.attribute === MAIN_COLOR_ALPHA_ATTRIBUTE
+            ? mainAlphaCurves
+            : curve.attribute === TINT_COLOR_ALPHA_ATTRIBUTE
+              ? tintAlphaCurves
+              : null;
+      if (!target) continue;
+      const current = target.get(curve.path);
       if (!current || curve.index < current.index) {
-        amountCurves.set(curve.path, { index: curve.index, keys: curve.keys });
+        target.set(curve.path, { index: curve.index, keys: curve.keys });
       }
     }
   }
 
   for (const { transform, material, image, pathKey, meshName } of sources) {
-    // Кривая растворения именно этого узла (если клип её содержит).
+    // Кривая растворения и кривая альфы именно этого узла (если клип их содержит).
     const amountKeys = amountCurves.get(pathKey)?.keys ?? null;
+    const opacityKeys =
+      mainAlphaCurves.get(pathKey)?.keys ?? tintAlphaCurves.get(pathKey)?.keys ?? null;
+    const floats = material?.floats;
 
     // Тинт и прозрачность квада живут в `_MainColor` (`_Color` почти
     // всегда белый): у `avg_sunshine_01` это тёплый `[.53,.50,.44]` с
     // альфой 0.116, без него луч заливал кадр белым.
     const colors = material?.colors ?? {};
     const color = (colors._MainColor ?? colors._Color ?? [1, 1, 1, 1]) as number[];
+    const baseColor: [number, number, number] = [
+      color[0] ?? 1,
+      color[1] ?? 1,
+      color[2] ?? 1,
+    ];
 
-    // Маску печём всегда — даже когда `_Amount` анимируется клипом.
-    // Раньше ветка `amountKeys ? null` отключала её, и маски
-    // `avg_062_black_02`/`white_02` не рисовали ничего.
+    // Маску печём по наименьшему (максимально открытому) `_Amount` из кривой:
+    // тогда в спрайте сохраняется полная форма слоя, а по кадрам его прячет
+    // альфа-фактор ниже. Запекание по стартовому `_Amount` (например 0.685 у
+    // маски `black_02`) навсегда вырезало ту часть узора, что должна была
+    // проступать при анимации.
     const baseMask = dissolveMaskForMaterial(bundle, material);
     let bakeAmount = baseMask?.amount ?? 0;
     if (amountKeys && baseMask) {
-      const start = sampleKeys(amountKeys, 0, bakeAmount);
-      // Если клип стартует с полностью растворённого состояния (`avg_line_01`,
-      // `_Amount` 1 → 0), маску печём по минимальному значению: иначе она
-      // осталась бы пустой навсегда.
-      bakeAmount = start >= 0.9
-        ? Math.min(start, ...amountKeys.map((key) => key[1]))
-        : start;
+      bakeAmount = Math.max(0, Math.min(...amountKeys.map((key) => key[1])));
     }
-    const dissolve = baseMask ? { ...baseMask, amount: bakeAmount } : null;
-    const prepared = prepareTexture(
-      image,
-      [color[0] ?? 1, color[1] ?? 1, color[2] ?? 1],
-      dissolve
-    );
-    const axis = qrot(transform.rot, [1, 0, 0]);
-    const rotation = Math.atan2(axis[1], axis[0]);
-
-    // Меш: силуэт и UV берём из геометрии, спрайт печём один раз.
-    const sprite = meshName
-      ? bakeMeshSprite(
-          meshLibrary[meshName] ?? { v: [], uv: [], idx: [] },
-          prepared,
-          [transform.scale[0], transform.scale[1]],
-          `${meshName}|${material?.name ?? ''}|${textureId(prepared)}|${bakeAmount}|${
-            baseMask ? textureId(baseMask.image) : ''
-          }|${color.slice(0, 3).join(',')}|${transform.scale[0]},${transform.scale[1]}`
-        )
-      : null;
-
-    // `_DstBlend`: 10 = OneMinusSrcAlpha (обычная альфа), 0/1 = Zero/One —
-    // аддитивные материалы (лучи, вспышки, блики). Если аддитивную текстуру
-    // смешать как обычную, её чёрный фон накрывает кадр прямоугольником.
-    const floats = material?.floats;
+    let dissolve = baseMask ? { ...baseMask, amount: bakeAmount } : null;
     const dstBlend = floats?._DstBlend;
     const additive = dstBlend === 0 || dstBlend === 1;
 
-    // Оценка видимости — по готовому спрайту: у меша край текстуры
-    // обрезан геометрией, и «непрозрачный край» ничего не значит.
-    const stats = textureStats(sprite?.canvas ?? prepared);
+    const makeSprite = (
+      tex: HTMLImageElement | HTMLCanvasElement,
+      amount: number,
+      useMask: boolean
+    ) =>
+      meshName
+        ? bakeMeshSprite(
+            meshLibrary[meshName] ?? { v: [], uv: [], idx: [] },
+            tex,
+            [transform.scale[0], transform.scale[1]],
+            `${meshName}|${material?.name ?? ''}|${textureId(tex)}|${amount}|${
+              useMask ? textureId(baseMask!.image) : ''
+            }|${baseColor.join(',')}|${transform.scale[0]},${transform.scale[1]}`
+          )
+        : null;
+
+    let prepared = prepareTexture(image, baseColor, dissolve);
+    let sprite = makeSprite(prepared, bakeAmount, Boolean(dissolve));
+    let stats = textureStats(sprite?.canvas ?? prepared);
+
+    // Если у префаба нет клипа растворения узла, а статичный `_Amount` сохранён
+    // на стадии почти полного растворения (`slash` `a1` с `_Amount = 0.926`),
+    // запечённая текстура пуста. Показываем квад без этой маски.
+    if (dissolve && !amountKeys && stats.alpha < 0.025) {
+      dissolve = null;
+      bakeAmount = 0;
+      prepared = prepareTexture(image, baseColor, null);
+      sprite = makeSprite(prepared, bakeAmount, false);
+      stats = textureStats(sprite?.canvas ?? prepared);
+    }
+
     // Растворённый слой или сплошная заливка кадра — не рисуем.
     if (stats.alpha < 0.02) continue;
     // Маска растворения сама задаёт силуэт: эвристики «лист на весь кадр»
@@ -1170,6 +1362,9 @@ function compileQuads(bundle: StoryFxBundle): RuntimeQuad[] {
       // У аддитивных материалов чёрный край ничего не накрывает.
       if (!sprite && !additive && stats.edge > 0.15) continue;
     }
+
+    const axis = qrot(transform.rot, [1, 0, 0]);
+    const rotation = Math.atan2(axis[1], axis[0]);
 
     // Скролл `_MainUSpeed/_MainVSpeed`: в игре лучи, дым и блики камеры
     // едут по UV. Маску растворения не двигаем — если она своя, текстура
@@ -1194,6 +1389,7 @@ function compileQuads(bundle: StoryFxBundle): RuntimeQuad[] {
       blend: additive ? 'add' : 'alpha',
       amountKeys: dissolve ? amountKeys : null,
       amountBase: bakeAmount,
+      opacityKeys,
       stop: clipStop,
       // Запечённый спрайт статичен: UV внутри него уже не подвинуть.
       scroll: sprite ? [0, 0] : scroll,
@@ -1226,11 +1422,23 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
     // Базовую текстуру частицы держим белой: цвет (`startColor × tint ×
     // colorOverLife`) накладывается при отрисовке, иначе RGB градиента
     // терялся и пламя не переходило из жёлтого в красный.
-    const texture = prepareTexture(
+    const mask = dissolveMask(bundle, renderer?.materials);
+    let texture: HTMLImageElement | HTMLCanvasElement = prepareTexture(
       source,
       [1, 1, 1],
-      dissolveMask(bundle, renderer?.materials)
+      mask
     );
+    if (mask) {
+      // Часть префабов сохранена с `_Amount` на стадии уже растворённого
+      // материала (у `$e_lightup` `_Amount = 1`, у TV-шума выжигается до 1%
+      // альфы). Статичное запекание такой маски делает частицы невидимыми
+      // навсегда: оставляем маску только если она сохраняет силуэт (виньетки).
+      const bakedAlpha = textureStats(texture).alpha;
+      const sourceAlpha = textureStats(source).alpha;
+      if (bakedAlpha < 0.025 || bakedAlpha < sourceAlpha * 0.12) {
+        texture = prepareTexture(source, [1, 1, 1], null);
+      }
+    }
 
     const transform = transforms.get(system.node) ?? {
       pos: [0, 0, 0] as Vec3,
@@ -1333,6 +1541,7 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
       sizeScaleY,
       delay: Math.max(0, sampleCurve(system.delay, 0, 0)),
       scroll: [scrollX, scrollY],
+      emitStopAt: Infinity,
       pattern: null,
       trail,
       subEmitters: [],
@@ -1455,15 +1664,18 @@ function scheduleIdle(callback: () => void): () => void {
 
 export interface StoryFxCanvasProps {
   name: string;
-  /** Время жизни `[effect]`: после него rAF останавливается. */
+  /** Явный срок жизни из тега (`duration`), сек. */
   duration?: number;
-  /** Вызывается один раз, когда эффект завершён по `duration` или затих. */
+  /** true в слоте `[bgeffect]`: циклические префабы живут до снятия сценарием. */
+  bgSlot?: boolean;
+  /** Вызывается один раз, когда одноразовый эффект завершён или затих. */
   onComplete?: () => void;
 }
 
 export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
   name,
   duration,
+  bgSlot = false,
   onComplete,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1471,6 +1683,8 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
   // дорогую загрузку и компиляцию эффекта.
   const durationRef = useRef(duration);
   durationRef.current = duration;
+  const bgSlotRef = useRef(bgSlot);
+  bgSlotRef.current = bgSlot;
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -1483,9 +1697,10 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
     let runtime: RuntimeSystem[] = [];
     let quads: RuntimeQuad[] = [];
     let clock = 0;
-    // Время жизни `duration` считается от монтирования, а не от старта
-    // анимации: загрузка префаба не должна «продлевать» эффект.
-    const mountedAt = performance.now();
+    // Автоматический срок жизни одноразового префаба (когда `duration` в теге
+    // не задан). Считаем время по `clock` — игровым секундам после загрузки
+    // и без учёта фоновой вкладки, чтобы медленная сеть не «съедала» показ.
+    let autoLimit: number | null = null;
 
     // Размер и DPR кэшируются по ResizeObserver, а не читаются каждый кадр.
     let cssWidth = 0;
@@ -1535,19 +1750,22 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
       clock += delta;
       draw(runtime, quads, clock);
 
-      const limit = durationRef.current;
+      const explicit = durationRef.current;
+      const limit =
+        typeof explicit === 'number' && explicit > 0 ? explicit : autoLimit;
+      // `limit === null` — бесконечный фоновый слот `[bgeffect]`: его снимает
+      // сценарий (размонтирование слота), а не внутренний таймер или `isIdle`.
       if (typeof limit === 'number' && limit > 0) {
-        const age = (now - mountedAt) / 1000;
-        if (age >= limit) {
+        if (clock >= limit) {
           finish();
           return;
         }
-      }
-      // Одноразовый эффект без живых частиц и анимированных квадов больше
-      // ничего не нарисует: не жжём rAF вхолостую.
-      if (isIdle()) {
-        finish();
-        return;
+        // Одноразовый эффект без живых частиц и квадов больше ничего не
+        // нарисует: не жжём rAF вхолостую.
+        if (isIdle()) {
+          finish();
+          return;
+        }
       }
       frame = requestAnimationFrame(step);
     };
@@ -1591,32 +1809,24 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
     }
 
     function isIdle(): boolean {
+      // Статичные и скроллящиеся квады видны и без частиц: раньше `isIdle()`
+      // возвращал true на первом же кадре чисто-квадовых слэшей (`slash_01_l`
+      // умирал за 0.06 с вместо ~1 с). Пока квады есть, ждём их `limit`.
+      if (quads.length > 0) return false;
       for (const system of runtime) {
-        const duration = Math.max(0.1, system.system.duration || 0.1);
-        if (system.system.loop) {
-          // Циклящий эффект живёт, пока у него есть источник эмиссии.
-          const bursts = system.system.bursts ?? [];
-          if (system.system.rate || system.system.rateOverDistance || bursts.length) {
-            return false;
-          }
-          continue;
-        }
-        if (system.elapsed < duration || system.elapsed < system.delay) return false;
+        if (system.elapsed < system.emitStopAt) return false;
       }
       if (runtime.some((system) => system.particles.length > 0)) return false;
-      for (const quad of quads) {
-        if (quad.amountKeys && clock < quad.stop) return false;
-        if (quad.scroll[0] || quad.scroll[1]) {
-          const axes = seamlessAxes(quad.texture);
-          if ((quad.scroll[0] && axes.h) || (quad.scroll[1] && axes.v)) return false;
-        }
-      }
       return true;
     }
 
     let cancelIdle: (() => void) | null = null;
     void loadStoryFx(name).then((loaded) => {
-      if (cancelled || !loaded) return;
+      if (cancelled || finished) return;
+      if (!loaded) {
+        finish();
+        return;
+      }
       // Компиляция делает `getImageData/putImageData` и растеризацию мешей:
       // у тяжёлых эффектов это давало hitch на первом кадре. Уводим её в idle.
       cancelIdle = scheduleIdle(() => {
@@ -1625,7 +1835,11 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
         // линий это основной слой, а частицы лишь добавляют искры.
         runtime = compileSystems(loaded);
         quads = compileQuads(loaded);
-        if (!runtime.length && !quads.length) return;
+        autoLimit = configureLifetime(loaded, runtime, quads, bgSlotRef.current);
+        if (!runtime.length && !quads.length) {
+          finish();
+          return;
+        }
         start();
       });
     });
@@ -1716,7 +1930,10 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
         // `rateOverTime` — кривая по времени системы, а не константа: у части
         // эффектов она стартует с нуля и растёт. Раньше значение бралось
         // один раз в t=0, и такие системы не выпускали ни одной частицы.
-        const oneShotDone = !system.system.loop && system.elapsed > duration;
+        const oneShotDone =
+          !system.system.loop
+            ? system.elapsed > duration || system.elapsed > system.emitStopAt
+            : system.elapsed > system.emitStopAt;
         const phase = oneShotDone ? 1 : cycleTime / duration;
         const rate = oneShotDone || system.elapsed < system.delay
           ? 0
@@ -1789,13 +2006,19 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
         const height = quad.height * factor;
         if (width < 1 || height < 1) continue;
 
-        let alpha = quad.alpha;
+        // Клип играет один раз: после `stop` держим последний ключ.
+        const time = quad.stop > 0 ? Math.min(elapsed, quad.stop) : elapsed;
+        // Кривая альфы материала (`_MainColor.a` / `_TintColor.a`) задаёт
+        // появление слоя (дым, вспышки, вторая и третья волны виньеток).
+        let alpha = quad.opacityKeys
+          ? clamp(sampleKeys(quad.opacityKeys, time, quad.alpha), 0, 1)
+          : quad.alpha;
         if (quad.amountKeys) {
-          // Клип играет один раз: после `stop` держим последний ключ.
-          const time = quad.stop > 0 ? Math.min(elapsed, quad.stop) : elapsed;
-          const amount = sampleKeys(quad.amountKeys, time, quad.amountBase);
-          // Маска запечена на `amountBase`; относительно неё считаем, насколько
-          // слой ещё открыт. Растворение «в ноль» гасит, «открытие» держит 1.
+          const amount = Math.max(0, sampleKeys(quad.amountKeys, time, quad.amountBase));
+          // Маска запечена на наименьшем `_Amount` (`amountBase`); чем выше
+          // `_Amount`, тем сильнее слой растворён относительно этого запечённого
+          // состояния. Так корректно работают и «1 → 0» (раскрытие), и
+          // «0.685 → 0.025» (затемнение маски).
           alpha *= clamp(
             (1 - amount) / Math.max(0.05, 1 - quad.amountBase),
             0,

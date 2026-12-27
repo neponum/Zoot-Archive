@@ -306,7 +306,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const shakeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const flashTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const activeAudioTimeoutsRef = useRef<NodeJS.Timeout[]>([]);
-  /** Время жизни `[effect]`: ключ эффекта → таймер `REMOVE_EFFECT`. */
+  /** Отложенные по `delay` запуски `[effect]`/`[bgeffect]`: ключ запуска → таймер. */
   const effectTimeoutsRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
 
   // Отложенное аудио (`[PlayMusic/PlaySound(delay=N)]`) относится к сцене, а
@@ -338,11 +338,21 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   }, []);
 
   /** Полная очистка таймеров сцены: смена главы, прыжок по логу, выход. */
+  const bgClearFadeRef = useRef<Record<number, number>>({});
+  const bgLayerVersionRef = useRef<Record<number, number>>({});
+  const bgClearEpochRef = useRef(0);
+  const knownBgLayersRef = useRef<number[]>([0, 1, 2, 3, 4, 5]);
+
   const clearSceneTimers = useCallback(() => {
     clearAudioTimeouts();
     clearTransientTimers();
     clearEffectTimeouts();
   }, [clearAudioTimeouts, clearTransientTimers, clearEffectTimeouts]);
+
+  // Начало скипа отменяет отложенные запуски эффектов, которые ещё не вспыхнули.
+  useEffect(() => {
+    if (isSkipping) clearEffectTimeouts();
+  }, [isSkipping, clearEffectTimeouts]);
   const [isFullscreen, setIsFullscreen] = React.useState(false);
   const [showBugReport, setShowBugReport] = React.useState(false);
   /** Памятка «как читать»: открывается с экрана загрузки и из верхней панели. */
@@ -1342,7 +1352,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
           case 'playeffect': {
             const rawName = (line.effect || '').trim();
-            // `[effect]` без имени снимает все наложенные эффекты.
+            // `[effect]` без имени снимает все наложенные эффекты (и отменяет
+            // отложенные по `delay` запуски, которые ещё не появились).
             if (!rawName) {
               clearEffectTimeouts();
               dispatch({ type: 'CLEAR_EFFECTS' });
@@ -1351,8 +1362,11 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             // Часть переменных `$e_*` — это звуки (`Sound_Beta_2/...`),
             // а не префабы: рисовать для них нечего.
             if (rawName.includes('/') || /^sound_/i.test(rawName)) break;
+            // При скипе одноразовые `[effect]` из пропускаемых строк не должны
+            // всплывать на реплике, куда привёл скип (пустой `[effect]` выше
+            // при этом по-прежнему очищает уже висящие эффекты).
+            if (isSkipping) break;
             const effectName = rawName.replace(/^\$/, '');
-            const effectDuration = line.duration;
             const effectPayload: StoryActiveEffect = {
               id: `${rawName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
               name: effectName,
@@ -1362,25 +1376,31 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               xto: line.xTo,
               yto: line.yTo,
               moveTime: line.moveTime,
-              duration: effectDuration,
+              duration: line.duration,
               fadeType: line.fadeType,
               key: line.key,
+              roz: line.roz,
+              rox: line.rox,
+              roy: line.roy,
+              flip: line.flip,
             };
-            dispatch({ type: 'ADD_EFFECT', payload: effectPayload });
-            // Повторный показ того же эффекта отменяет старый срок жизни.
-            const effectKey = effectName.toLowerCase();
-            const pendingRemoval = effectTimeoutsRef.current.get(effectKey);
-            if (pendingRemoval) {
-              clearTimeout(pendingRemoval);
-              effectTimeoutsRef.current.delete(effectKey);
-            }
-            // `[effect(duration=N)]` живёт N секунд, а не до конца главы:
-            // снимаем после затухания (0.25 с — запас на fade-out).
-            if (effectDuration && effectDuration > 0) {
-              effectTimeoutsRef.current.set(effectKey, setTimeout(() => {
-                effectTimeoutsRef.current.delete(effectKey);
-                dispatch({ type: 'REMOVE_EFFECT', payload: effectName });
-              }, (effectDuration + 0.25) * 1000));
+            const spawn = () => {
+              if (isSkippingRef.current) return;
+              dispatch({ type: 'ADD_EFFECT', payload: effectPayload });
+            };
+            // `delay` (0.2–1 с) — задержка появления эффекта: искры и удары в
+            // сериях `[Effect]` идут следом за слэшем, а не одним кадром с ним.
+            // Таймер живёт в `effectTimeoutsRef` и снимается при смене сцены,
+            // прыжке по логу, пустом `[effect]` и начале скипа.
+            if (line.delay && line.delay > 0) {
+              const timerKey = `delay-${effectPayload.id}`;
+              const handle = setTimeout(() => {
+                effectTimeoutsRef.current.delete(timerKey);
+                spawn();
+              }, line.delay * 1000);
+              effectTimeoutsRef.current.set(timerKey, handle);
+            } else {
+              spawn();
             }
             break;
           }
@@ -1389,14 +1409,9 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             const rawName = (line.effect || '').trim();
             if (rawName) {
               const effectName = rawName.replace(/^\$/, '');
-              const pendingRemoval = effectTimeoutsRef.current.get(effectName.toLowerCase());
-              if (pendingRemoval) {
-                clearTimeout(pendingRemoval);
-                effectTimeoutsRef.current.delete(effectName.toLowerCase());
-              }
               dispatch({
                 type: 'REMOVE_EFFECT',
-                payload: effectName,
+                payload: line.key ? { name: effectName, key: line.key } : effectName,
               });
             } else {
               clearEffectTimeouts();
@@ -1408,26 +1423,61 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           case 'bgeffect': {
             const rawName = (line.assetName || '').trim();
             if (!rawName) {
-              // Пустой `[bgeffect]` гасит только свой слой, остальные живут
-              // (payload `{ effect: null, clearLayer }`).
+              // `[bgeffect(layer=N)]` снимает только слой N; пустой `[bgeffect]`
+              // без `layer` снимает все фоновые слои (`clearLayer: undefined`).
+              if (line.layer !== undefined) {
+                bgClearFadeRef.current[line.layer] = line.duration ?? 0.5;
+                bgLayerVersionRef.current[line.layer] =
+                  (bgLayerVersionRef.current[line.layer] ?? 0) + 1;
+              } else {
+                bgClearEpochRef.current += 1;
+                for (const layer of knownBgLayersRef.current) {
+                  bgClearFadeRef.current[layer] = line.duration ?? 0.5;
+                }
+              }
               dispatch({ type: 'SET_BG_EFFECT', payload: { effect: null, clearLayer: line.layer } });
               break;
             }
-            // `$eb_snow` → `eb_snow`: префикс — синтаксис скрипта, не имя файла.
-            dispatch({
-              type: 'SET_BG_EFFECT',
-              payload: {
-                effect: {
-                  id: `${rawName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                  name: rawName.replace(/^\$/, ''),
-                  layer: line.layer ?? 1,
-                  x: line.x,
-                  y: line.y,
-                  duration: line.duration,
-                  fadeType: line.fadeType,
-                },
-              },
-            });
+            const targetLayer = line.layer ?? 1;
+            if (!knownBgLayersRef.current.includes(targetLayer)) {
+              knownBgLayersRef.current = [...knownBgLayersRef.current, targetLayer].sort(
+                (a, b) => a - b
+              );
+            }
+            const layerVer = (bgLayerVersionRef.current[targetLayer] ?? 0) + 1;
+            bgLayerVersionRef.current[targetLayer] = layerVer;
+            const epoch = bgClearEpochRef.current;
+            const bgPayload = {
+              id: `${rawName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: rawName.replace(/^\$/, ''),
+              layer: targetLayer,
+              x: line.x,
+              y: line.y,
+              duration: line.duration,
+              fadeType: line.fadeType,
+            };
+            const spawnBg = () => {
+              dispatch({ type: 'SET_BG_EFFECT', payload: { effect: bgPayload } });
+            };
+            // Отложенный `[bgeffect(..., delay=1)]` ставится на слой только
+            // если за это время сценарий не сменил и не снял этот слой.
+            if (line.delay && line.delay > 0 && !isSkipping) {
+              const timerKey = `bgdelay-${bgPayload.id}`;
+              const handle = setTimeout(() => {
+                effectTimeoutsRef.current.delete(timerKey);
+                if (isSkippingRef.current) return;
+                if (
+                  bgClearEpochRef.current !== epoch ||
+                  bgLayerVersionRef.current[targetLayer] !== layerVer
+                ) {
+                  return;
+                }
+                spawnBg();
+              }, line.delay * 1000);
+              effectTimeoutsRef.current.set(timerKey, handle);
+            } else {
+              spawnBg();
+            }
             break;
           }
 
@@ -2300,31 +2350,56 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const cameraX = normalizeCoordX(cameraTransform?.x ?? 0, cameraScale);
   const cameraY = normalizeCameraY(cameraTransform?.y ?? 0, cameraScale);
 
-  // Слои `[bgeffect]`: постоянные слоты, чтобы fade-out успевал проиграться
-  // после `[bgeffect]` без параметров. В корпусе используются слои 1 и 2,
-  // они же разделяют эффекты «за персонажами» и «перед ними».
-  const bgEffectBack = bgEffects.filter((effect) => effect.layer <= 1).slice(-1)[0] ?? null;
-  const bgEffectFront = bgEffects.filter((effect) => effect.layer >= 2).slice(-1)[0] ?? null;
-
-  const renderActiveEffect = (effect: StoryActiveEffect) => (
-    <motion.div
-      key={effect.id}
-      className="pointer-events-none absolute inset-0 z-[24]"
-      initial={{
-        x: `${((effect.x ?? 0) / 1280) * 100}%`,
-        y: `${(-(effect.y ?? 0) / 720) * 100}%`,
-      }}
-      animate={{
-        x: `${((effect.xto ?? effect.x ?? 0) / 1280) * 100}%`,
-        y: `${(-(effect.yto ?? effect.y ?? 0) / 720) * 100}%`,
-      }}
-      transition={{ duration: Math.max(0, effect.moveTime ?? 0), ease: 'linear' }}
-    >
-      <StoryBgEffectLayer
-        effect={{ name: effect.name, layer: effect.layer }}
-      />
-    </motion.div>
+  // Слои `[bgeffect]`: по одному постоянному слоту на каждый активный (и недавно
+  // снятый) номер слоя, чтобы fade-out успевал проиграться. Раньше слои 2, 3, …
+  // схлопывались в один `bgEffectFront` (`.slice(-1)`), и `[bgeffect(layer=3)]`
+  // затирал визуально ещё живой слой 2. Слои ≤ 1 — за персонажами, ≥ 2 — перед ними.
+  const sortedBgLayers = Array.from(
+    new Set([...knownBgLayersRef.current, ...bgEffects.map((effect) => effect.layer)])
+  ).sort((a, b) => a - b);
+  const bgBackSlots = sortedBgLayers.filter((layer) => layer <= 1);
+  const bgFrontSlots = sortedBgLayers.filter((layer) => layer >= 2);
+  const renderBgSlot = (layer: number) => (
+    <StoryBgEffectSlot
+      key={`bgsl-${layer}`}
+      effect={bgEffects.find((item) => item.layer === layer) ?? null}
+      clearFadeSeconds={bgClearFadeRef.current[layer]}
+      onAutoRemove={(id) => dispatch({ type: 'REMOVE_BG_EFFECT', payload: { id } })}
+    />
   );
+
+  const renderActiveEffect = (effect: StoryActiveEffect) => {
+    const isFlipped = effect.flip === true || effect.flip === 1;
+    const rotation = -(effect.roz ?? 0);
+    return (
+      <motion.div
+        key={effect.id}
+        className="pointer-events-none absolute inset-0 z-[24]"
+        initial={{
+          x: `${((effect.x ?? 0) / 1280) * 100}%`,
+          y: `${(-(effect.y ?? 0) / 720) * 100}%`,
+          rotate: rotation,
+          scaleX: isFlipped ? -1 : 1,
+        }}
+        animate={{
+          x: `${((effect.xto ?? effect.x ?? 0) / 1280) * 100}%`,
+          y: `${(-(effect.yto ?? effect.y ?? 0) / 720) * 100}%`,
+          rotate: rotation,
+          scaleX: isFlipped ? -1 : 1,
+        }}
+        transition={{ duration: Math.max(0, effect.moveTime ?? 0), ease: 'linear' }}
+      >
+        <StoryBgEffectLayer
+          effect={{ id: effect.id, name: effect.name, layer: effect.layer }}
+          lifeSeconds={effect.duration}
+          bgSlot={false}
+          onComplete={() =>
+            dispatch({ type: 'REMOVE_EFFECT', payload: { id: effect.id } })
+          }
+        />
+      </motion.div>
+    );
+  };
 
   return (
     <div
@@ -2369,7 +2444,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             bgTween={state.bgTween}
           />
 
-          <StoryBgEffectSlot effect={bgEffectBack} />
+          {bgBackSlots.map(renderBgSlot)}
 
           {activeEffects
             .filter((effect) => effect.layer <= 2)
@@ -2379,7 +2454,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             characterSlots={characterSlots}
           />
 
-          <StoryBgEffectSlot effect={bgEffectFront} />
+          {bgFrontSlots.map(renderBgSlot)}
 
           {activeEffects
             .filter((effect) => effect.layer === 3)

@@ -49,6 +49,18 @@ MESH_FORMATS: dict[int, tuple[str, int, float]] = {
 }
 
 
+def sanitize_finite(value: Any) -> Any:
+    """Убирает Infinity/NaN: Python json пишет их как литералы, а браузерный
+    response.json() на таком файле падает целиком, и эффект пропадает."""
+    if isinstance(value, float):
+        return value if value == value and value not in (float("inf"), float("-inf")) else 0.0
+    if isinstance(value, list):
+        return [sanitize_finite(item) for item in value]
+    if isinstance(value, dict):
+        return {key: sanitize_finite(item) for key, item in value.items()}
+    return value
+
+
 def sanitize(name: str) -> str:
     return re.sub(r"[^0-9A-Za-z_.-]+", "_", name)
 
@@ -818,7 +830,8 @@ async def export_bundle(stem: str, client: Any, out_root: Path) -> dict[str, Any
         "images": exporter.images,
     }
     (out_dir / "index.json").write_text(
-        json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+        json.dumps(sanitize_finite(index), ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+        encoding="utf-8",
     )
     total = sum((out_dir / name).stat().st_size for name in exporter.images)
     return {

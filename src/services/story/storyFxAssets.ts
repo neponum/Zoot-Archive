@@ -162,6 +162,8 @@ export interface FxComponent {
   materials?: FxMaterial[] | null;
   /** У `MeshFilter` — имя меша в `FxIndex.meshes`. */
   mesh?: string | null;
+  /** Поля `MonoBehaviour` (`behaviour`), включая `_effectDuration` контроллера. */
+  fields?: Record<string, unknown>;
 }
 
 /**

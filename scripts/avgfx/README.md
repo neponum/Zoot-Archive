@@ -174,6 +174,16 @@ AVG_firefly_01`, `eb_blackmask → AVG_062_black_01` и т.д. Префикс `$
 
 ## История правок
 
+- 2026-12-27: `index.json` пишется только в строгом JSON (`allow_nan=False`,
+  `sanitize_finite` заменяет `Infinity`/`NaN` на `0`). Раньше 12 файлов
+  содержали `Infinity` в `Default-ParticleSystem.colors._CameraFadeParams` —
+  Python их читал, а браузерный `response.json()` падал, и
+  эффекты вроде `$e_lighting`, `$e_079cg_red`, `$e_red` пропадали целиком.
+  Внимание: поле `index.loop` — это `all(loop)` по всем системам префаба,
+  включая невидимые `Default-Particle`-эмиттеры; читалка (`StoryFxCanvas`)
+  для жизненного цикла смотрит на скомпилированные видимые системы и
+  `_effectDuration` корневого узла, а не на `index.loop`.
+
 - 2026-11-19: добавлен `verify.py` (проверка всех 287 эффектов); читалка
   рисует квады `MeshRenderer` у эффектов без частиц, пропускает выключенные
   узлы и `renderMode = 5`, учитывает `delay`, `_Opacity` и

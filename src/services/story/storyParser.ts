@@ -787,6 +787,7 @@ export class StoryParser {
           xTo: params.xto !== undefined ? parseFloat(params.xto) : undefined,
           yTo: params.yto !== undefined ? parseFloat(params.yto) : undefined,
           moveTime: params.movetime !== undefined ? parseFloat(params.movetime) : undefined,
+          delay: this.parseTimeParam(params.delay),
           duration: this.parseTimeParam(params.fadetime, params.duration, params.time),
           fadeType: params.fadetype,
           key: params.key,
@@ -795,7 +796,7 @@ export class StoryParser {
         };
 
       case 'effect':
-        // `[effect]` без имени снимает эффекты того же слоя.
+        // `[effect]` без имени снимает наложенные эффекты.
         return {
           type: 'playeffect',
           effect: params.effect || params.name,
@@ -805,6 +806,7 @@ export class StoryParser {
           xTo: params.xto !== undefined ? parseFloat(params.xto) : undefined,
           yTo: params.yto !== undefined ? parseFloat(params.yto) : undefined,
           moveTime: params.movetime !== undefined ? parseFloat(params.movetime) : undefined,
+          delay: this.parseTimeParam(params.delay),
           duration: this.parseTimeParam(params.fadetime, params.duration, params.time),
           fadeType: params.fadetype,
           key: params.key,
@@ -973,11 +975,12 @@ export class StoryParser {
 
       case 'bgeffect':
         // `[bgeffect(name="$eb_snow", layer=1)]` включает фоновый эффект,
-        // пустой `[bgeffect]` снимает только свой `layer`.
+        // `[bgeffect(layer=N)]` снимает слой N, пустой `[bgeffect]` без `layer`
+        // снимает все фоновые слои (так сценарии очищают сцену перед сменой фона).
         return {
           type: 'bgeffect',
           assetName: params.name || params.effect || undefined,
-          layer: params.layer ? parseInt(params.layer, 10) : 1,
+          layer: params.layer !== undefined && params.layer !== '' ? parseInt(params.layer, 10) : undefined,
           x: params.x !== undefined ? parseFloat(params.x) : undefined,
           y: params.y !== undefined ? parseFloat(params.y) : undefined,
           flip: params.flip !== undefined
