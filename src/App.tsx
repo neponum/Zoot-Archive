@@ -97,6 +97,8 @@ function StoryViewerRoute({
   const location = useLocation();
   const navigate = useNavigate();
   const storyTxt = storyTxtOverride ?? params['*'];
+  /** Прямая ссылка на сцену `/story/<path>?auto=1` запускает чтение сразу. */
+  const autoStartFromQuery = new URLSearchParams(location.search).get('auto') === '1';
   const operation = (location.state as { operation?: StoryOperationBrief } | null)
     ?.operation;
   /** Куда вернуться, если читалка открыта из другого раздела (например, из досье). */
@@ -274,7 +276,7 @@ function StoryViewerRoute({
         onComplete={() => (onComplete ? onComplete() : handleChapterComplete(storyTxt))}
         sceneOptions={sceneOptions}
         scenePart={scenePart}
-        autoStart={autoStart}
+        autoStart={autoStart ?? autoStartFromQuery}
       />
     </ErrorBoundary>
   );
