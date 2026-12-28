@@ -70,7 +70,16 @@ export const DialogueUI: React.FC<DialogueUIProps> = React.memo(({
     <div className={className}>
       {/* Bottom Gradient Overlay (Arknights Style) */}
       {showUI && !currentSubtitle && currentText !== '' && (
-        <div className="absolute inset-x-0 bottom-0 h-[45%] bg-gradient-to-t from-black via-black/70 to-transparent z-[28] pointer-events-none" />
+        /* Обычный rgba-градиент вместо Tailwind v4 `bg-gradient-to-t`:
+           тот использует `in oklab` и в Chromium < 111 (старые Яндекс Браузер /
+           WebView) отбрасывается целиком — затемнение под текстом пропадало. */
+        <div
+          className="absolute inset-x-0 bottom-0 h-[45%] z-[28] pointer-events-none"
+          style={{
+            backgroundImage:
+              'linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.7) 50%, rgba(0, 0, 0, 0) 100%)',
+          }}
+        />
       )}
 
       {/* Subtitle Area */}

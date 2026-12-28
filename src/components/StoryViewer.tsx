@@ -194,10 +194,16 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const [translationPreviewMissing, setTranslationPreviewMissing] = React.useState(false);
   const [isHoldingSkip, setIsHoldingSkip] = React.useState(false);
   const [activeVideo, setActiveVideo] = React.useState<string | null>(null);
-  const [videoPaused, setVideoPaused] = React.useState(false);
+  // Стартуем с true: пока видео не пошло, поверх видна кнопка Play.
+  // В браузерах, блокирующих автозапуск со звуком (Яндекс Браузер, настройки
+  // автовоспроизведения Chrome), иначе оставался чёрный экран без управления.
+  const [videoPaused, setVideoPaused] = React.useState(true);
   const [videoProgress, setVideoProgress] = React.useState(0);
+  const [videoError, setVideoError] = React.useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const videoNextIndexRef = useRef(0);
+  /** Запасной URL текущего видео (PRTS), если основной зеркальный не открылся. */
+  const videoFallbackRef = useRef<string | null>(null);
 
   // Проверяем перевод заранее, чтобы читатель увидел предупреждение на экране
   // загрузки, а не после десяти реплик на китайском. Результат кэшируется
@@ -509,12 +515,21 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             if (!line.src || isSkipping) break;
             // Клик, накопленный во время загрузки, не должен перескочить видео.
             pendingAdvanceRef.current = false;
-            const src = /^https?:\/\//i.test(line.src)
+            const isAbsolute = /^https?:\/\//i.test(line.src);
+            const rel = line.src.replace(/^\/+/, '');
+            // Основной источник — собственное зеркало ZOOT-DATA, ветка `media`
+            // (H.264 MP4, есть все видео из скриптов; VP9-в-MP4 с PRTS не играет
+            // в старых Chromium/Яндекс Браузере). PRTS остаётся запасным.
+            const mirror = isAbsolute
               ? line.src
-              : `https://torappu.prts.wiki/assets/${line.src.replace(/^\/+/, '')}`;
+              : `https://raw.githubusercontent.com/neponum/zoot-data/media/${rel.toLowerCase()}`;
+            const prts = isAbsolute
+              ? null
+              : `https://torappu.prts.wiki/assets/${rel}`;
+            videoFallbackRef.current = prts && prts !== mirror ? prts : null;
             videoNextIndexRef.current = index + 1;
             dispatch({ type: 'SET_CINEMATIC', payload: true });
-            setActiveVideo(src);
+            setActiveVideo(mirror);
             return;
           }
 
@@ -2156,6 +2171,21 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     []
   );
 
+  // Запуск игрового видео: пробуем play() сразу, а если браузер запретил
+  // автозапуск со звуком — остаётся видимой кнопка Play (см. videoPaused).
+  useEffect(() => {
+    if (!activeVideo) return;
+    setVideoPaused(true);
+    setVideoError(null);
+    setVideoProgress(0);
+    const video = videoRef.current;
+    if (!video) return;
+    const attempt = video.play();
+    if (attempt && typeof attempt.catch === 'function') {
+      attempt.catch(() => setVideoPaused(true));
+    }
+  }, [activeVideo]);
+
   // Если выбраны обе сцены операции, заранее тянем начало второй. Переход
   // «до боя → после боя» не должен показывать экран загрузки посреди чтения.
   useEffect(() => {
@@ -2331,11 +2361,25 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     const nextIndex = videoNextIndexRef.current;
     if (nextIndex < 0) return;
     videoNextIndexRef.current = -1;
+    videoFallbackRef.current = null;
     setActiveVideo(null);
-    setVideoPaused(false);
+    setVideoPaused(true);
     setVideoProgress(0);
+    setVideoError(null);
     dispatch({ type: 'SET_CINEMATIC', payload: false });
     processLine(nextIndex);
+  };
+
+  /** Запуск видео после монтирования/повтора: отклонённый play() не должен
+   *  оставлять чёрный экран — тогда остаётся видна кнопка Play. */
+  const startVideo = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    setVideoError(null);
+    const attempt = video.play();
+    if (attempt && typeof attempt.catch === 'function') {
+      attempt.catch(() => setVideoPaused(true));
+    }
   };
 
   const isAnyModalOpen = showSettings || showBackConfirm || showLog || showBugReport || showHelp || showSkipConfirm;
@@ -2493,14 +2537,22 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               src={activeVideo}
               autoPlay
               playsInline
+              preload="auto"
               className="h-full w-full object-contain"
               onClick={() => {
                 const video = videoRef.current;
                 if (!video) return;
-                if (video.paused) video.play().catch(() => {});
+                if (video.paused) startVideo();
                 else video.pause();
               }}
-              onPlay={() => setVideoPaused(false)}
+              onPlay={() => {
+                setVideoPaused(false);
+                setVideoError(null);
+              }}
+              onPlaying={() => {
+                setVideoPaused(false);
+                setVideoError(null);
+              }}
               onPause={() => setVideoPaused(true)}
               onTimeUpdate={(event) => {
                 const video = event.currentTarget;
@@ -2509,18 +2561,69 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                 }
               }}
               onEnded={finishVideo}
-              onError={finishVideo}
+              onError={(event) => {
+                const fallback = videoFallbackRef.current;
+                if (fallback) {
+                  videoFallbackRef.current = null;
+                  setVideoError(null);
+                  setVideoPaused(true);
+                  setVideoProgress(0);
+                  setActiveVideo(fallback);
+                  return;
+                }
+                const code = event.currentTarget.error?.code;
+                setVideoPaused(true);
+                setVideoError(code === 4 ? 'unsupported' : 'failed');
+              }}
             />
 
-            {videoPaused && (
+            {videoError ? (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-5 bg-black/85 px-6 text-center text-white">
+                <p className="max-w-md text-sm leading-relaxed text-white/80">
+                  {isRuUi
+                    ? videoError === 'unsupported'
+                      ? 'Браузер не смог воспроизвести это видео: возможно, он устарел или не поддерживает формат.'
+                      : 'Не удалось загрузить видео.'
+                    : videoError === 'unsupported'
+                      ? 'This browser could not play the video — it may be outdated or missing codec support.'
+                      : 'The video could not be loaded.'}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const video = videoRef.current;
+                      if (!video) return;
+                      setVideoError(null);
+                      setVideoPaused(true);
+                      video.load();
+                      startVideo();
+                    }}
+                    className="border border-white/30 bg-white/10 px-5 py-2 text-[11px] font-bold uppercase tracking-[0.15em] text-white transition-colors hover:bg-white hover:text-black"
+                  >
+                    {isRuUi ? 'Повторить' : 'Retry'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={finishVideo}
+                    className="border border-white/15 px-5 py-2 text-[11px] font-bold uppercase tracking-[0.15em] text-white/70 transition-colors hover:border-white/40 hover:text-white"
+                  >
+                    {isRuUi ? 'Пропустить' : 'Skip'}
+                  </button>
+                </div>
+              </div>
+            ) : videoPaused && (
               <button
                 type="button"
-                onClick={() => videoRef.current?.play().catch(() => {})}
+                onClick={startVideo}
                 aria-label="Play"
-                className="absolute inset-0 z-10 flex items-center justify-center bg-black/20 text-white/80"
+                className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/20 text-white/85"
               >
                 <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/30 bg-black/35 text-2xl backdrop-blur-xs">
                   ▶
+                </span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">
+                  {isRuUi ? 'Нажмите, чтобы воспроизвести' : 'Tap to play'}
                 </span>
               </button>
             )}
