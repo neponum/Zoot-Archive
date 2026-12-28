@@ -32,13 +32,13 @@ const SOCIAL_BUTTONS: SocialItem[] = [
   { id: 'x', label: 'X', href: 'https://x.com/num4ar' },
 ];
 
-/** Подпись X с пояснением бывшего названия — на языке интерфейса. */
-const X_LABEL: Record<StageLocale, string> = {
-  ru: 'X (ранее Twitter)',
-  en: 'X (formerly Twitter)',
-  zh: 'X（原 Twitter）',
-  ja: 'X（旧 Twitter）',
-  ko: 'X (이전 Twitter)',
+/** Пояснение бывшего названия X — на языке интерфейса, только на десктопе. */
+const X_NOTE: Record<StageLocale, string> = {
+  ru: '(ранее Twitter)',
+  en: '(formerly Twitter)',
+  zh: '（原 Twitter）',
+  ja: '（旧 Twitter）',
+  ko: '(이전 Twitter)',
 };
 
 const SocialIcon: React.FC<{ id: SocialId }> = ({ id }) => {
@@ -124,7 +124,16 @@ export const StageFooter: React.FC<StageFooterProps> = ({
             }`}
           >
             <SocialIcon id={social.id} />
-            <span>{social.id === 'x' ? X_LABEL[locale] : social.label}</span>
+            <span>
+              {social.id === 'x' ? (
+                <>
+                  X
+                  <span className="hidden sm:inline">{' '}{X_NOTE[locale]}</span>
+                </>
+              ) : (
+                social.label
+              )}
+            </span>
           </a>
         ))}
 
