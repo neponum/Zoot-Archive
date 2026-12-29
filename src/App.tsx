@@ -3,7 +3,7 @@ import { BrowserRouter, HashRouter, Routes, Route, useParams, useSearchParams, u
 import { MonsterTextStage } from './components/MonsterTextStage';
 import { StageLoader } from './components/StageLoader';
 import { motion } from 'motion/react';
-import { fetchChapterList } from './services/storyService';
+import { fetchChapterList, normalizeStoryPath } from './services/storyService';
 import { ToastProvider } from './components/ui/Toast';
 import { ConfirmProvider } from './components/ui/ConfirmDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -17,6 +17,7 @@ import { SpeedInsights } from '@vercel/speed-insights/react';
 import { useReadingProgress } from './hooks/useReadingProgress';
 import { useTranslationState } from './hooks/useTranslationState';
 import { usePageMeta } from './hooks/usePageMeta';
+import { UpdateManager } from './components/UpdateManager';
 import { operatorShortIdFromMemoryStory } from './utils/operatorUtils';
 import { getUiLanguage } from './utils/uiLanguage';
 import { platform } from './platform';
@@ -96,7 +97,8 @@ function StoryViewerRoute({
   const params = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const storyTxt = storyTxtOverride ?? params['*'];
+  const rawStoryTxt = storyTxtOverride ?? params['*'];
+  const storyTxt = rawStoryTxt ? normalizeStoryPath(rawStoryTxt) : rawStoryTxt;
   /** Прямая ссылка на сцену `/story/<path>?auto=1` запускает чтение сразу. */
   const autoStartFromQuery = new URLSearchParams(location.search).get('auto') === '1';
   const operation = (location.state as { operation?: StoryOperationBrief } | null)
@@ -765,6 +767,7 @@ function AppContent() {
           <SpeedInsights />
         </>
       )}
+      <UpdateManager />
     </div>
   );
 }

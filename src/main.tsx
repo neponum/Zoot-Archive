@@ -10,7 +10,12 @@ import {
 import { initNativeShell, applyNativeViewport } from './platform/nativeShell';
 import { platform } from './platform';
 import { applySubdomainRedirect } from './utils/subdomains';
-import { attachServiceWorker, startUpdateWatcher } from './utils/appUpdate';
+import {
+  attachServiceWorker,
+  checkUpdateOnPageLoad,
+  markUpdateAvailable,
+  startUpdateWatcher,
+} from './utils/appUpdate';
 
 // Поддомены operators/terminal/terra/translation открывают свой раздел
 // ещё до монтирования React — без вспышки главной страницы.
@@ -31,25 +36,18 @@ try {
 // чтобы не было вспышки мобильной раскладки.
 applyNativeViewport();
 
-// PWA: автообновление без баннера.
-// registerType: 'autoUpdate' + skipWaiting/clientsClaim (vite.config.ts) —
-// новая версия активируется сразу, поэтому обновляем страницу, как только
-// новый service worker забирает контроль. Первую установку не перезагружаем:
-// в этот момент страница контролируется впервые (controller === null).
+// PWA: новая версия не активируется сама посреди чтения.
+// registerType: 'prompt' (vite.config.ts) — service worker ждёт, а обновление
+// применяется при переходе между страницами или при перезагрузке
+// (см. utils/appUpdate.ts и components/UpdateManager.tsx).
 if ('serviceWorker' in navigator && platform.kind === 'web') {
-  const hadController = Boolean(navigator.serviceWorker.controller);
-  let reloading = false;
-
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || reloading) return;
-    reloading = true;
-    window.location.reload();
-  });
-
   import('virtual:pwa-register')
     .then(({ registerSW }) => {
       registerSW({
         immediate: true,
+        onNeedRefresh() {
+          markUpdateAvailable();
+        },
         // Браузер сам проверяет обновление service worker не чаще раза в сутки.
         // После регистрации просим проверить сразу и дальше следим за версией
         // сборки через /version.json (см. utils/appUpdate.ts).
@@ -65,6 +63,9 @@ if ('serviceWorker' in navigator && platform.kind === 'web') {
 // Проверка версии не зависит от того, успел ли зарегистрироваться SW:
 // если он завис или недоступен, старый HTTP-кэш всё равно должен обновиться.
 startUpdateWatcher();
+// При загрузке/ручной перезагрузке сразу подхватываем свежую сборку
+// (обычный вход в читалку пропускаем, чтобы не оборвать чтение).
+void checkUpdateOnPageLoad();
 
 // Русские имена оперативников — часть перевода (zoot-data/operator_names.json).
 // Применяем кэш прошлого захода, затем на короткий таймаут ждём свежий файл:

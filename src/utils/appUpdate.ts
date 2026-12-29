@@ -9,13 +9,16 @@
  *    `/version.json` — тот же идентификатор;
  * 2. страница периодически (и при возврате во вкладку) спрашивает
  *    `/version.json` с `cache: 'no-store'`;
- * 3. если идентификаторы разошлись — снимаем service worker, чистим Cache
- *    Storage и один раз перезагружаем страницу с cache-bust-параметром.
+ * 3. обновление применяется само при переходе на другую страницу или при
+ *    загрузке/перезагрузке страницы, но никогда — в читалке сцен;
+ * 4. при обновлении снимаем service worker, чистим Cache Storage и
+ *    перезагружаем страницу с cache-bust-параметром.
  *
  * Защита от циклов: для каждой версии перезагрузка выполняется не больше
  * одного раза за сессию.
  */
 import { platform } from '../platform';
+import { isReaderRoute } from './storyRoutes';
 
 const BUILD_META = 'meta[name="app-build"]';
 const APPLIED_KEY = 'rhodes-applied-build';
@@ -25,6 +28,9 @@ const MIN_CHECK_GAP_MS = 60 * 1000;
 let lastCheck = 0;
 let checking: Promise<boolean> | null = null;
 let swRegistration: ServiceWorkerRegistration | null = null;
+let updateAvailable = false;
+let pendingBuild: string | null = null;
+const updateListeners = new Set<(available: boolean) => void>();
 
 /** Регистрация service worker появляется позже старта — подключаем её отдельно. */
 export function attachServiceWorker(registration: ServiceWorkerRegistration | null) {
@@ -54,6 +60,32 @@ function markApplied(build: string) {
   }
 }
 
+/** Есть ли готовая новая версия. */
+export function isUpdateAvailable(): boolean {
+  return updateAvailable;
+}
+
+/** Есть ли что применять: новая сборка на сервере или ждущий service worker. */
+export function hasPendingUpdate(): boolean {
+  return updateAvailable || Boolean(swRegistration?.waiting);
+}
+
+/** Пометить, что на сервере появилась новая сборка или новый service worker. */
+export function markUpdateAvailable(build?: string | null) {
+  if (build) pendingBuild = build;
+  if (updateAvailable) return;
+  updateAvailable = true;
+  for (const listener of updateListeners) {
+    try {
+      listener(true);
+    } catch {
+      /* сломанный подписчик не должен мешать остальным */
+    }
+  }
+}
+
+let applying = false;
+
 async function clearAllCaches() {
   try {
     if (typeof caches !== 'undefined') {
@@ -65,8 +97,19 @@ async function clearAllCaches() {
   }
 }
 
-async function applyNewBuild(build: string) {
-  markApplied(build);
+/**
+ * Перезагрузить страницу по явному действию пользователя.
+ * Снимаем старый service worker и чистим кэши, чтобы не вернуться к прошлой
+ * сборке; `_v` обходит HTTP-кэш документа (сервер отдаёт index.html no-cache,
+ * но старые CDN-провайдеры могут игнорировать заголовок).
+ */
+async function reloadWithFreshBuild() {
+  if (applying || platform.kind !== 'web' || typeof window === 'undefined') return;
+  applying = true;
+
+  const build = pendingBuild;
+  const cacheKey = build ?? `sw-${Date.now()}`;
+  if (build) markApplied(build);
 
   try {
     const registrations = await navigator.serviceWorker?.getRegistrations?.();
@@ -77,16 +120,61 @@ async function applyNewBuild(build: string) {
 
   await clearAllCaches();
 
-  // Параметр `_v` обходит HTTP-кэш документа; сервер отдаёт index.html
-  // с no-cache, но старые CDN-провайдеры могут игнорировать заголовок.
   const url = new URL(window.location.href);
-  url.searchParams.set('_v', build);
+  url.searchParams.set('_v', cacheKey);
   window.location.replace(url.toString());
+}
+
+/** Применить готовое обновление. */
+async function applyAvailableUpdate(): Promise<void> {
+  if (!hasPendingUpdate()) return;
+  if (!updateAvailable) markUpdateAvailable();
+  await reloadWithFreshBuild();
+}
+
+/**
+ * Проверить обновление и сразу применить его, если оно есть.
+ * Вызывается при переходах между страницами (см. UpdateManager).
+ */
+export async function maybeApplyPendingUpdate(): Promise<void> {
+  if (platform.kind !== 'web' || typeof window === 'undefined') return;
+
+  if (!hasPendingUpdate()) {
+    await checkForNewVersion(true);
+  }
+  if (!hasPendingUpdate()) return;
+
+  await applyAvailableUpdate();
+}
+
+/** Ручная перезагрузка страницы (F5 / кнопка браузера), а не SPA-переход. */
+function isReloadNavigation(): boolean {
+  try {
+    const entries = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+    if (entries[0]) return entries[0].type === 'reload';
+    const legacy = (performance as Performance & { navigation?: { type?: number } }).navigation;
+    return legacy?.type === 1;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Проверка при загрузке документа.
+ *
+ * Обычный заход в читалку не трогаем — чтение не должно прерываться.
+ * Ручная перезагрузка (даже в читалке) и загрузка обычной страницы сразу
+ * подхватывают свежую сборку.
+ */
+export async function checkUpdateOnPageLoad(): Promise<void> {
+  if (platform.kind !== 'web' || typeof window === 'undefined') return;
+  if (!isReloadNavigation() && isReaderRoute(window.location.pathname)) return;
+  await maybeApplyPendingUpdate();
 }
 
 /**
  * Сверяет сборку в документе с `/version.json`.
- * Возвращает `true`, если найдено обновление (страница уже перезагружается).
+ * Возвращает `true`, если найдено обновление (показана кнопка «Обновить»).
  */
 export function checkForNewVersion(force = false): Promise<boolean> {
   if (platform.kind !== 'web' || typeof window === 'undefined') return Promise.resolve(false);
@@ -111,7 +199,7 @@ export function checkForNewVersion(force = false): Promise<boolean> {
       if (!serverBuild || serverBuild === current) return false;
       if (alreadyApplied(serverBuild)) return false;
 
-      await applyNewBuild(serverBuild);
+      markUpdateAvailable(serverBuild);
       return true;
     } catch {
       return false;
@@ -126,7 +214,8 @@ export function checkForNewVersion(force = false): Promise<boolean> {
 /**
  * Следит за обновлениями: при возврате во вкладку, при фокусе и раз в 10 минут.
  * Дополнительно дёргает проверку service worker — браузер сам делает это
- * не чаще раза в сутки.
+ * не чаще раза в сутки. Ничего не перезагружает: только запоминает, что
+ * обновление готово, а применит его переход по страницам или перезагрузка.
  */
 export function startUpdateWatcher() {
   if (platform.kind !== 'web' || typeof window === 'undefined') return;

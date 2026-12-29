@@ -15,9 +15,9 @@ export default defineConfig(({mode}) => {
       tailwindcss(),
       !native &&
         VitePWA({
-          // Автообновление: новая версия ставится сразу при заходе на сайт,
-          // без баннера «доступна новая версия».
-          registerType: 'autoUpdate',
+          // Новый service worker ждёт, пока пользователь сам нажмёт «Обновить»:
+          // автоматическая активация перезагружала страницу прямо во время чтения.
+          registerType: 'prompt',
           injectRegister: 'auto',
           devOptions: {
             enabled: true
@@ -66,8 +66,6 @@ export default defineConfig(({mode}) => {
           // Spine-runtime (300 КБ) нужен только на экране досье — грузим лениво,
           // без precache, чтобы не тянуть его каждому посетителю.
           globIgnores: ['**/vendor/**'],
-          skipWaiting: true,
-          clientsClaim: true,
           // Удаляем precache прошлых сборок: иначе старые чанки занимают место
           // и могут быть отданы, если новая установка оборвалась.
           cleanupOutdatedCaches: true,

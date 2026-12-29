@@ -66,7 +66,34 @@ html, body { margin: 0; background: #060608; }
   border: 0;
 }
 
-/* Загрузочный экран = главная страница, пока грузится React. */
+/* Нейтральный экран загрузки для внутренних страниц: не похож на главную. */
+.stage-loader.stage-loader--route {
+  min-height: 100dvh;
+}
+.stage-loader__route-mark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.stage-loader__route-mark img {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  opacity: 0.85;
+}
+.stage-loader__route-line {
+  width: 128px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: stage-loader-route 1.4s ease-in-out infinite;
+}
+@keyframes stage-loader-route {
+  0%, 100% { opacity: 0.25; transform: scaleX(0.6); }
+  50% { opacity: 0.9; transform: scaleX(1); }
+}
+
+/* Загрузочный экран главной = сама главная, пока грузится React. */
 .stage-loader {
   position: relative;
   width: 100vw;

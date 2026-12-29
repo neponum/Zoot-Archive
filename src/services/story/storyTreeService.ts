@@ -87,6 +87,52 @@ function convertToJsDelivr(url: string): string | null {
   return null;
 }
 
+function isUsableScriptText(text: string): boolean {
+  const lowerText = text.trim().toLowerCase();
+  return (
+    Boolean(lowerText) &&
+    !lowerText.startsWith('<!doctype') &&
+    !lowerText.startsWith('<html') &&
+    !lowerText.startsWith('404:') &&
+    !lowerText.startsWith('not found')
+  );
+}
+
+/** Параллельно пробует источники сценария: первый валидный ответ выигрывает. */
+async function fetchFirstScriptSource(urls: string[]): Promise<string | null> {
+  if (urls.length === 0) return null;
+  return new Promise((resolve) => {
+    let remaining = urls.length;
+    let done = false;
+    const finish = (text: string | null) => {
+      if (done) return;
+      done = true;
+      resolve(text);
+    };
+
+    for (const url of urls) {
+      (async () => {
+        try {
+          const response = await fetchWithTimeout(url, {}, 15000);
+          if (response.ok) {
+            const fetchedText = await response.text();
+            if (isUsableScriptText(fetchedText)) {
+              await CacheService.cacheText(url, fetchedText);
+              finish(fetchedText);
+              return;
+            }
+          }
+        } catch (e) {
+          console.warn(`Failed to fetch script from ${url}:`, e);
+        } finally {
+          remaining -= 1;
+          if (remaining === 0) finish(null);
+        }
+      })();
+    }
+  });
+}
+
 export async function fetchWithTimeout(url: string, options: RequestInit = {}, timeout = 30000): Promise<Response> {
   const proxyPrefixes = [
     'https://raw.githubusercontent.com/ArknightsAssets/ArknightsGamedata/master/',
@@ -490,7 +536,7 @@ export async function fetchChapterList(): Promise<StoryEpisode[]> {
 
 export function normalizeStoryPath(storyPath: string): string {
   if (!storyPath) return storyPath;
-  let normalized = storyPath;
+  let normalized = storyPath.replace(/^\/+/, '');
   if (normalized.startsWith('gamedata/story/')) {
     normalized = normalized.substring('gamedata/story/'.length);
   }
@@ -499,6 +545,20 @@ export function normalizeStoryPath(storyPath: string): string {
   }
   if (normalized.endsWith('.txt')) {
     normalized = normalized.slice(0, -4);
+  }
+  // Короткие ссылки вида `act10d5/level_act10d5_st05` (без `activities/`)
+  // тоже должны открывать сцену, а не падать с ошибкой загрузки сценария.
+  if (
+    !normalized.startsWith('activities/') &&
+    !normalized.startsWith('obt/') &&
+    !normalized.startsWith('[uc]info/')
+  ) {
+    const first = normalized.split('/')[0] || '';
+    const baseName = normalized.split('/').pop() || '';
+    const episode = getEpisodeFolderForStory(baseName);
+    if (first && episode && first === episode) {
+      normalized = `activities/${normalized}`;
+    }
   }
   return normalized;
 }
@@ -893,27 +953,19 @@ export async function fetchStoryScript(storyPath: string, langOverride?: Languag
         }
       }
       
-      let text: string | null = null;
-
+      // Кэш проверяем сразу по всем адресам: после первого чтения сцена
+      // открывается офлайн даже при недоступных CDN.
       for (const url of urlsToTry) {
-        text = await CacheService.getCachedText(url);
-        if (text) break;
-
-        try {
-          const response = await fetchWithTimeout(url);
-          if (response.ok) {
-            const fetchedText = await response.text();
-            const lowerText = fetchedText.trim().toLowerCase();
-            if (!lowerText.startsWith('<!doctype') && !lowerText.startsWith('<html') && !lowerText.startsWith('404:') && !lowerText.startsWith('not found')) {
-              text = fetchedText;
-              await CacheService.cacheText(url, text);
-              break;
-            }
-          }
-        } catch (e) {
-          console.warn(`Failed to fetch script from ${url}:`, e);
+        const cached = await CacheService.getCachedText(url);
+        if (cached && isUsableScriptText(cached)) {
+          return cached;
         }
       }
+
+      // Источники (raw GitHub, jsDelivr, torappu) пробуем параллельно.
+      // Раньше зависший первый адрес задерживал загрузку на десятки секунд,
+      // а при блокировке всех последовательных попыток сцена не открывалась.
+      const text = await fetchFirstScriptSource(urlsToTry);
 
       if (!text) {
         throw new Error(`Failed to fetch ${lang} story script: ${normalizedPath}`);

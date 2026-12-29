@@ -12,6 +12,7 @@ const proxyLimiter = rateLimit({
 });
 
 const ALLOWED_PREFIXES = [
+  'https://raw.githubusercontent.com/ArknightsAssets/ArknightsGamedata/master/',
   'https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData/master/',
   'https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData_YoStar/master/',
   'https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData_YoStar/main/',

@@ -54,6 +54,27 @@ const effectNames = (lines: StoryLine[]): string[] =>
     })
     .filter(Boolean);
 
+/** Аудио не должно останавливать сцену, если хост не отвечает. */
+const AUDIO_RESOLVE_TIMEOUT_MS = 5000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: T) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(fallback), ms);
+    promise.then(finish, () => finish(fallback));
+  });
+}
+
+function getAudioUrl(type: 'music' | 'sound' | 'voice', name: string): Promise<string> {
+  return withTimeout(getImageUrl(type, name), AUDIO_RESOLVE_TIMEOUT_MS, '');
+}
+
 import { OrientationOverlay } from './story/OrientationOverlay';
 import { getChapterDisplayCode, getChapterFullDisplayCode } from '../lib/utils';
 
@@ -510,6 +531,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           continue;
         }
 
+        try {
         switch (line.type) {
           case 'playvideo': {
             if (!line.src || isSkipping) break;
@@ -996,11 +1018,11 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
           case 'music':
             if (line.assetName) {
-              const url = await getImageUrl('music', line.assetName);
+              const url = await getAudioUrl('music', line.assetName);
               if (processToken.current !== token) return;
               let introUrl: string | undefined = undefined;
               if (line.introAssetName) {
-                introUrl = await getImageUrl('music', line.introAssetName);
+                introUrl = await getAudioUrl('music', line.introAssetName);
                 if (processToken.current !== token) return;
               }
               if (url) {
@@ -1021,7 +1043,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
           case 'sound':
             if (line.assetName) {
-              const url = await getImageUrl('sound', line.assetName);
+              const url = await getAudioUrl('sound', line.assetName);
               if (processToken.current !== token) return;
               if (url) {
                 if (line.delay && !isSkipping) {
@@ -1059,7 +1081,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
           case 'voice':
             if (line.assetName) {
-              const url = await getImageUrl('voice', line.assetName);
+              const url = await getAudioUrl('voice', line.assetName);
               if (processToken.current !== token) return;
               if (url) audioManager.playVoice(url, line.volume || 1);
             }
@@ -1640,6 +1662,13 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
           case 'multiline':
             break;
+        }
+        } catch (lineError) {
+          // Одна сломанная строка/ассет не должна останавливать всю сцену:
+          // пишем в консоль и идём дальше.
+          if (processToken.current !== token) return;
+          console.warn(`[story] строка ${index} (${line.type}) не обработана`, lineError);
+          dispatch({ type: 'SET_BLOCKING', payload: false });
         }
 
         index++;

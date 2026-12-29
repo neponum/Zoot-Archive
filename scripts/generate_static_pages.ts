@@ -123,7 +123,28 @@ function buildPage(baseHtml, meta: PageMeta) {
     `<p class="seo-shell__lead" id="seo-lead">${escapeHtml(description)}</p>`
   );
 
+  // Внутри разделов до старта React показываем нейтральную заставку, а не
+  // главный экран с MONSTER: иначе прямая ссылка выглядит как редирект на
+  // главную, который через секунду подменяется нужной страницей.
+  if (meta.path !== '/') {
+    html = applyRouteShell(html);
+  }
+
   return html;
+}
+
+const ROUTE_SHELL = `<main class="stage-loader stage-loader--route">
+      <div class="stage-loader__route-mark" aria-hidden="true">
+        <img src="/assets/rhodes_island_logo.png" alt="" />
+        <span class="stage-loader__route-line"></span>
+      </div>
+      `;
+
+function applyRouteShell(html: string): string {
+  const mainStart = html.indexOf('<main class="stage-loader">');
+  const seoStart = html.indexOf('<div class="seo-sr-only">', mainStart);
+  if (mainStart < 0 || seoStart < 0) return html;
+  return html.slice(0, mainStart) + ROUTE_SHELL + html.slice(seoStart);
 }
 
 function buildStaticPage(baseHtml, routePath, seo) {

@@ -706,26 +706,39 @@ export async function getImageUrl(type: AssetType, name: string): Promise<string
   }
 
   const promise = (async () => {
-    const rawUrl = await resolveAssetUrl(type, name);
+    try {
+      const rawUrl = await resolveAssetUrl(type, name);
 
-    // WebKit/iOS Safari does not support playing audio from blob URLs reliably (or at all).
-    // Always use standard proxy streaming URLs for audio assets.
-    if (type !== 'music' && type !== 'sound' && type !== 'voice') {
-      const cachedBlobUrl = await acquireBlobUrl(urlCacheBlobRefs, rawUrl);
-      if (cachedBlobUrl) return cachedBlobUrl;
+      // WebKit/iOS Safari does not support playing audio from blob URLs reliably (or at all).
+      // Always use standard proxy streaming URLs for audio assets.
+      if (type !== 'music' && type !== 'sound' && type !== 'voice') {
+        const cachedBlobUrl = await acquireBlobUrl(urlCacheBlobRefs, rawUrl);
+        if (cachedBlobUrl) return cachedBlobUrl;
+      }
+
+      return wrapUrlWithProxy(rawUrl);
+    } catch (err) {
+      // Ошибка одного ассета не должна оставлять «вечно висящий» промис:
+      // иначе каждая следующая реплика с тем же звуком снова упадёт.
+      console.warn(`Failed to resolve story asset (${type}): ${name}`, err);
+      return '';
     }
-
-    return wrapUrlWithProxy(rawUrl);
   })();
-  
+
   pendingUrlPromises.set(normalizedKey, promise);
-  const finalUrl = await promise;
-  urlCache.set(normalizedKey, finalUrl);
-  if (!finalUrl.startsWith('blob:')) {
-    persistResolvedUrl(normalizedKey, finalUrl);
+  try {
+    const finalUrl = await promise;
+    if (!finalUrl) return '';
+    urlCache.set(normalizedKey, finalUrl);
+    if (!finalUrl.startsWith('blob:')) {
+      persistResolvedUrl(normalizedKey, finalUrl);
+    }
+    return finalUrl;
+  } finally {
+    if (pendingUrlPromises.get(normalizedKey) === promise) {
+      pendingUrlPromises.delete(normalizedKey);
+    }
   }
-  pendingUrlPromises.delete(normalizedKey);
-  return finalUrl;
 }
 
 const resolvedAudioCache: Record<string, string> = {};

@@ -28,6 +28,22 @@ const MANIFEST_CACHE_KEY = 'prts_audio_manifest_v1';
 /** Сколько живёт отрицательный ответ: трек могут добавить на хосте позже. */
 const NEGATIVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SEARCH_ATTEMPTS = 3;
+/** Запрос к API не должен вешать сцену, если хост молчит или недоступен. */
+const FETCH_TIMEOUT_MS = 3500;
+const VERSION_FETCH_TIMEOUT_MS = 5000;
+
+async function fetchManifest(url: string, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 interface ManifestHit {
   name: string;
@@ -94,7 +110,7 @@ function queryVariants(cleanName: string): string[] {
 async function fetchLatestVersionId(): Promise<number | null> {
   if (versionPromise) return versionPromise;
 
-  versionPromise = (async () => {
+  const promise = (async () => {
     try {
       const cached = await CacheService.getCachedJson<number>(VERSION_CACHE_KEY);
       if (cached) return cached;
@@ -102,7 +118,7 @@ async function fetchLatestVersionId(): Promise<number | null> {
       // кэш недоступен — идём в сеть
     }
     try {
-      const response = await fetch(`${API_BASE}/version`, { headers: { Accept: 'application/json' } });
+      const response = await fetchManifest(`${API_BASE}/version`, VERSION_FETCH_TIMEOUT_MS);
       if (!response.ok) return null;
       const versions = (await response.json()) as { id: number }[];
       if (!Array.isArray(versions) || versions.length === 0) return null;
@@ -114,14 +130,50 @@ async function fetchLatestVersionId(): Promise<number | null> {
     }
   })();
 
-  return versionPromise;
+  versionPromise = promise;
+  const versionId = await promise;
+  // Сетевой сбой не должен навсегда запоминать «версии нет»: дадим шанс
+  // следующему обращению, а пока сцена продолжит работать без аудио.
+  if (!versionId) versionPromise = null;
+  return versionId;
 }
 
-async function searchManifestOnce(versionId: number, query: string): Promise<SearchResult> {
+/** Насколько имя из манифеста похоже на запрошенный звук/трек. */
+function scoreAudioHit(item: ManifestHit, desired: string): number {
+  const name = item.name.toLowerCase();
+  const path = item.path.toLowerCase();
+  let score = 0;
+
+  if (name === desired) {
+    score += 100;
+  } else if (name.endsWith(`_${desired}`)) {
+    const prefix = name.slice(0, -(desired.length + 1));
+    if (/^(?:s|d)(?:_avg|_gen|_b)?$/.test(prefix) || /^m_[a-z0-9]+$/.test(prefix)) {
+      score += 80;
+    } else {
+      score += 55;
+    }
+  } else if (name.endsWith(desired)) {
+    score += 35;
+  } else if (name.includes(desired)) {
+    // Подстрока вроде `flapradio` не должна перебивать точный `d_avg_radio`.
+    score += 10;
+  }
+
+  if (path.includes('/music/')) score += 4;
+  if (path.startsWith('audio/sound_beta_2/dialog/')) score += 2;
+  return score;
+}
+
+async function searchManifestOnce(
+  versionId: number,
+  query: string,
+  desired: string
+): Promise<SearchResult> {
   try {
-    const response = await fetch(
+    const response = await fetchManifest(
       `${API_BASE}/manifest/${versionId}/search?q=${encodeURIComponent(query)}`,
-      { headers: { Accept: 'application/json' } }
+      FETCH_TIMEOUT_MS
     );
     if (!response.ok) {
       return { hit: null, failed: response.status !== 404 };
@@ -133,23 +185,28 @@ async function searchManifestOnce(versionId: number, query: string): Promise<Sea
     // В манифесте путь и имя БЕЗ расширения (`.../m_dia_babel_loop`), поэтому
     // отсеиваем по префиксу `audio/`, а не по `.mp3`.
     const audio = files.filter((hit) => hit.path.toLowerCase().startsWith('audio/'));
-    // Короткое имя вроде `midautumn` совпадает и с артом магазина, и с треком:
-    // сперва пробуем папку music/, затем любой аудиофайл. Не-аудио не берём никогда —
-    // иначе в плеер уедет URL картинки.
-    const hit =
-      audio.find((item) => item.path.toLowerCase().includes('/music/')) ??
-      audio[0] ??
-      null;
-    return { hit, failed: false };
+    if (audio.length === 0) return { hit: null, failed: false };
+
+    // Короткое имя вроде `radio` совпадает с кучей файлов (flapradio, radiofm):
+    // выбираем самый точный по имени, а не первый попавшийся аудиофайл.
+    // Не-аудио не берём никогда — иначе в плеер уедет URL картинки.
+    const best = [...audio].sort(
+      (a, b) => scoreAudioHit(b, desired) - scoreAudioHit(a, desired)
+    )[0];
+    return { hit: best ?? null, failed: false };
   } catch {
     return { hit: null, failed: true };
   }
 }
 
-async function searchManifest(versionId: number, query: string): Promise<SearchResult> {
+async function searchManifest(
+  versionId: number,
+  query: string,
+  desired: string
+): Promise<SearchResult> {
   return enqueueSearch(async () => {
     for (let attempt = 0; attempt < SEARCH_ATTEMPTS; attempt += 1) {
-      const result = await searchManifestOnce(versionId, query);
+      const result = await searchManifestOnce(versionId, query, desired);
       if (!result.failed) return result;
       await delay(350 * (attempt + 1));
     }
@@ -189,10 +246,12 @@ export async function resolveAudioViaManifest(rawName: string): Promise<string |
 
     let failed = false;
     for (const query of queryVariants(cleanName)) {
-      const result = await searchManifest(versionId, query);
+      const result = await searchManifest(versionId, query, cleanName);
       if (result.failed) {
+        // Хост молчит/ошибка: не перебираем остальные варианты (это умножает
+        // ожидание на шесть), а уходим в резервный путь.
         failed = true;
-        continue;
+        break;
       }
       if (!result.hit) continue;
       const url = manifestPathToUrl(result.hit.path);
