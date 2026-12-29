@@ -71,7 +71,7 @@ router.post('/', reportLimiter, async (req: Request, res: Response) => {
   const cleanLine = context.line !== undefined && context.line !== null ? String(context.line).slice(0, 10) : 'Неизвестно';
   const rawHistory = Array.isArray(context.history) ? context.history : [];
   const cleanHistory: HistoryEntry[] = rawHistory
-    .slice(0, 30)
+    .slice(-30)
     .map((h) => ({
       speaker: typeof h?.speaker === 'string' ? h.speaker.trim().slice(0, 100) : 'Narrator',
       text: typeof h?.text === 'string' ? h.text.trim().slice(0, 500) : ''

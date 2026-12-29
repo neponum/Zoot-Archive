@@ -615,6 +615,22 @@ function rotated(direction: [number, number], angle: number): [number, number] {
   ];
 }
 
+/** Эйлеровы углы Unity (`ShapeModule.rotation`, градусы) в кватернион. */
+function eulerDegreesToQuat(rotation: number[] | null | undefined): number[] {
+  if (!rotation || rotation.length < 3) return [0, 0, 0, 1];
+  const [x, y, z] = rotation;
+  if (!x && !y && !z) return [0, 0, 0, 1];
+  const half = Math.PI / 360;
+  const sx = Math.sin(x * half);
+  const cx = Math.cos(x * half);
+  const sy = Math.sin(y * half);
+  const cy = Math.cos(y * half);
+  const sz = Math.sin(z * half);
+  const cz = Math.cos(z * half);
+  // Unity Quaternion.Euler(x, y, z) = qy * qx * qz.
+  return qmul([0, sy, 0, cy], qmul([sx, 0, 0, cx], [0, 0, sz, cz]));
+}
+
 /** Точка внутри формы эмиттера (типы Unity ParticleSystemShapeType). */
 function shapeOffset(system: FxSystem, transform: Transform): Vec3 {
   const shape = system.shape;
@@ -669,7 +685,11 @@ function shapeOffset(system: FxSystem, transform: Transform): Vec3 {
   } else {
     return [0, 0, 0];
   }
-  return qrot(transform.rot, local);
+  // Поворот формы (`noise_01` у плёночной маски: Box [15, 0, 10] повёрнут
+  // на 90° вокруг X) задаёт, вдоль какой оси раскладывается толщина бокса.
+  // Без него «зерно» сыпалось одной горизонтальной полосой по центру кадра.
+  const localRotation = eulerDegreesToQuat(shape.rot);
+  return qrot(transform.rot, qrot(localRotation, local));
 }
 
 const tintedCache = new Map<string, HTMLCanvasElement>();

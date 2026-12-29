@@ -43,19 +43,38 @@ export const BugReportModal: React.FC<BugReportModalProps> = ({
     setIsSubmitting(true);
     setError(null);
     try {
+      // В истории хранятся тяжёлые stateSnapshot для прыжков по логу —
+      // в отчёт отправляем только последние реплики и только текст.
+      const compactHistory = context.history
+        .slice(-30)
+        .map((entry) => ({ speaker: entry.speaker, text: entry.text }));
       const res = await fetch('/api/bug-report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, description, context })
+        body: JSON.stringify({
+          type,
+          description,
+          context: { ...context, history: compactHistory },
+        }),
       });
+      const raw = await res.text();
+      let data: { error?: string } | null = null;
+      try {
+        data = raw ? JSON.parse(raw) : null;
+      } catch {
+        // Сервер мог вернуть HTML (413/404/прокси) — не роняем форму
+        // сообщением JSON.parse, показываем понятную ошибку по статусу.
+      }
       if (res.ok) {
         setSuccess(true);
       } else {
-        const data = await res.json();
-        setError(data.error || tr('Произошла ошибка при отправке репорта', 'Failed to submit the report'));
+        const fallback = res.status === 413
+          ? tr('Слишком большой отчёт — попробуйте короче.', 'The report is too large — try making it shorter.')
+          : tr(`Не удалось отправить отчёт (код ${res.status})`, `Failed to submit the report (HTTP ${res.status})`);
+        setError(data?.error || fallback);
       }
     } catch (e: any) {
-      setError(e.message);
+      setError(e?.message || tr('Не удалось отправить отчёт', 'Failed to submit the report'));
     } finally {
       setIsSubmitting(false);
     }

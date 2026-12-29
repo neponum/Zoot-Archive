@@ -10,6 +10,25 @@ import { StoryFxCanvas } from './StoryFxCanvas';
  * пусто, чем неверная картинка.
  */
 
+/**
+ * Полноэкранные плёночные маски (`$eb_whitemask`, `$eb_blackmask`,
+ * `$e_whitemask`, `$e_blackmask`). В скриптах у них иногда задан `x`,
+ * но сдвигать такую маску нельзя: она перестаёт покрывать весь кадр.
+ */
+export function isFullscreenMaskEffect(name?: string | null): boolean {
+  const lower = (name || '').replace(/^\$/, '').trim().toLowerCase();
+  // Парсер подставляет вместо `$eb_whitemask` имя префаба из story_variables
+  // (`AVG_062_white_01`), поэтому проверяем и переменные, и итоговые префабы.
+  return (
+    lower.endsWith('whitemask') ||
+    lower.endsWith('blackmask') ||
+    lower === 'avg_062_white_01' ||
+    lower === 'avg_062_white_02' ||
+    lower === 'avg_062_black_01' ||
+    lower === 'avg_062_black_02'
+  );
+}
+
 export interface BgEffectState {
   id?: string;
   name: string;
@@ -196,18 +215,23 @@ export const StoryBgEffectSlot: React.FC<{
   if (effect) lastRef.current = effect;
   const source = effect ?? lastRef.current;
 
+  // Полноэкранные маски не сдвигаем: в act51side ST-2 `$eb_whitemask`
+  // получает x=-300/-20/300 и уезжает вбок, оставляя часть кадра открытой.
+  const isMask = isFullscreenMaskEffect(source?.name);
+  const effectX = isMask ? 0 : (source?.x ?? 0);
+
   // Положительный `y` в `[bgeffect]` поднимает эффект, но слой фоновых
   // эффектов в AVG стоит чуть выше нижней кромки сцены: очаг пламени
   // (`$eb_burn` в DS-ST-1) оказывался над фоном. Верхние эффекты (`y = 0`)
   // и отрицательные `y` не трогаем, чтобы не сдвигать солнце/снег.
   const rawY = source?.y ?? 0;
-  const effectY = rawY > 0 ? Math.max(0, rawY - 60) : rawY;
+  const effectY = isMask ? 0 : rawY > 0 ? Math.max(0, rawY - 60) : rawY;
 
   return (
     <div
       className="pointer-events-none absolute inset-0 z-[24]"
       style={{
-        transform: `translate(${((source?.x ?? 0) / 1280) * 100}%, ${(-effectY / 720) * 100}%)`,
+        transform: `translate(${(effectX / 1280) * 100}%, ${(-effectY / 720) * 100}%)`,
       }}
     >
       <StoryBgEffectLayer

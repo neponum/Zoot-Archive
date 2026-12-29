@@ -26,7 +26,7 @@ import { LogModal } from './story/LogModal';
 import { BugReportModal } from './story/BugReportModal';
 import { StoryHelpModal } from './story/StoryHelpModal';
 import { StoryLoadingScreen } from './story/StoryLoadingScreen';
-import { StoryBgEffectLayer, StoryBgEffectSlot } from './story/StoryBgEffectLayer';
+import { StoryBgEffectLayer, StoryBgEffectSlot, isFullscreenMaskEffect } from './story/StoryBgEffectLayer';
 import { ensureStoryFx, prefetchStoryFx, cancelStoryFxPrefetch } from '../services/story/storyFxAssets';
 import type { StoryOperationBrief } from './MainThemeStoryView';
 import { StoryErrorScreen } from './story/StoryErrorScreen';
@@ -333,8 +333,41 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const shakeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const flashTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const activeAudioTimeoutsRef = useRef<NodeJS.Timeout[]>([]);
+  /** Отложенные `[PlaySound(delay=N)]` по каналам: их отменяет `[StopSound]`. */
+  const delayedSfxTimeoutsRef = useRef<Map<string, Set<ReturnType<typeof setTimeout>>>>(new Map());
   /** Отложенные по `delay` запуски `[effect]`/`[bgeffect]`: ключ запуска → таймер. */
   const effectTimeoutsRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
+
+  const cancelDelayedSfx = useCallback((channel?: string) => {
+    const timersByChannel = delayedSfxTimeoutsRef.current;
+    if (channel !== undefined) {
+      const timers = timersByChannel.get(channel);
+      if (timers) {
+        timers.forEach((timer) => clearTimeout(timer));
+        timersByChannel.delete(channel);
+      }
+      return;
+    }
+    timersByChannel.forEach((timers) => timers.forEach((timer) => clearTimeout(timer)));
+    timersByChannel.clear();
+  }, []);
+
+  const trackDelayedSfx = useCallback((channel: string | undefined, timer: ReturnType<typeof setTimeout>) => {
+    const key = channel ?? '';
+    const timersByChannel = delayedSfxTimeoutsRef.current;
+    const timers = timersByChannel.get(key) ?? new Set<ReturnType<typeof setTimeout>>();
+    timers.add(timer);
+    timersByChannel.set(key, timers);
+  }, []);
+
+  const untrackDelayedSfx = useCallback((channel: string | undefined, timer: ReturnType<typeof setTimeout>) => {
+    const key = channel ?? '';
+    const timersByChannel = delayedSfxTimeoutsRef.current;
+    const timers = timersByChannel.get(key);
+    if (!timers) return;
+    timers.delete(timer);
+    if (timers.size === 0) timersByChannel.delete(key);
+  }, []);
 
   // Отложенное аудио (`[PlayMusic/PlaySound(delay=N)]`) относится к сцене, а
   // не к реплике: очищаем его только при смене сцены/выходе. Иначе звук,
@@ -342,7 +375,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const clearAudioTimeouts = useCallback(() => {
     activeAudioTimeoutsRef.current.forEach(t => clearTimeout(t));
     activeAudioTimeoutsRef.current = [];
-  }, []);
+    cancelDelayedSfx();
+  }, [cancelDelayedSfx]);
 
   // Тряска и вспышка — короткоживущие эффекты: гасим их при смене сцены/скипе,
   // но не на каждой реплике (иначе `[CameraShake(duration>=3)]` обрывается).
@@ -376,10 +410,15 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     clearEffectTimeouts();
   }, [clearAudioTimeouts, clearTransientTimers, clearEffectTimeouts]);
 
-  // Начало скипа отменяет отложенные запуски эффектов, которые ещё не вспыхнули.
+  // Начало скипа отменяет отложенные запуски эффектов и звуков, которые ещё
+  // не сработали: иначе таймер мог выстрелить уже после `StopSound` на линии,
+  // которую скип проскочил (так дыхание Натальи оставалось до конца главы).
   useEffect(() => {
-    if (isSkipping) clearEffectTimeouts();
-  }, [isSkipping, clearEffectTimeouts]);
+    if (isSkipping) {
+      clearEffectTimeouts();
+      cancelDelayedSfx();
+    }
+  }, [isSkipping, clearEffectTimeouts, cancelDelayedSfx]);
   const [isFullscreen, setIsFullscreen] = React.useState(false);
   const [showBugReport, setShowBugReport] = React.useState(false);
   /** Памятка «как читать»: открывается с экрана загрузки и из верхней панели. */
@@ -1046,6 +1085,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               const url = await getAudioUrl('sound', line.assetName);
               if (processToken.current !== token) return;
               if (url) {
+                // Новый звук на канале заменяет и ещё не сработавший отложенный.
+                if (line.channel) cancelDelayedSfx(line.channel);
                 if (line.delay && !isSkipping) {
                   // If blocking and have delay, we should wait for delay.
                   // Через waitForCompletion, а не «сырой» setTimeout: skip
@@ -1060,12 +1101,14 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                        dispatch({ type: 'SET_BLOCKING', payload: false });
                      }
                   } else {
-                    // Отложенный звук не привязан к токену реплики: он
-                    // относится к сцене и снимается в clearSceneTimers.
+                    // Отложенный звук привязан к каналу: `[StopSound]` и
+                    // смена сцены отменяют его до выстрела таймера, иначе
+                    // loop-звук (дыхание Натальи) оставался до конца главы.
                     const t = setTimeout(() => {
+                      untrackDelayedSfx(line.channel, t);
                       audioManager.playSFX(url, line.volume || 1, line.loop || false, line.channel);
                     }, line.delay * 1000);
-                    activeAudioTimeoutsRef.current.push(t);
+                    trackDelayedSfx(line.channel, t);
                   }
                 } else {
                   const playPromise = audioManager.playSFX(url, line.volume || 1, line.loop || false, line.channel);
@@ -1115,6 +1158,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'stop_sound':
+            cancelDelayedSfx(line.channel);
             audioManager.stopSFX(line.channel, line.duration !== undefined ? line.duration * 1000 : 0);
             break;
 
@@ -2444,19 +2488,24 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const renderActiveEffect = (effect: StoryActiveEffect) => {
     const isFlipped = effect.flip === true || effect.flip === 1;
     const rotation = -(effect.roz ?? 0);
+    const isScreenMask = isFullscreenMaskEffect(effect.name);
+    const startX = isScreenMask ? 0 : effect.x ?? 0;
+    const startY = isScreenMask ? 0 : effect.y ?? 0;
+    const endX = isScreenMask ? 0 : effect.xto ?? effect.x ?? 0;
+    const endY = isScreenMask ? 0 : effect.yto ?? effect.y ?? 0;
     return (
       <motion.div
         key={effect.id}
         className="pointer-events-none absolute inset-0 z-[24]"
         initial={{
-          x: `${((effect.x ?? 0) / 1280) * 100}%`,
-          y: `${(-(effect.y ?? 0) / 720) * 100}%`,
+          x: `${(startX / 1280) * 100}%`,
+          y: `${(-startY / 720) * 100}%`,
           rotate: rotation,
           scaleX: isFlipped ? -1 : 1,
         }}
         animate={{
-          x: `${((effect.xto ?? effect.x ?? 0) / 1280) * 100}%`,
-          y: `${(-(effect.yto ?? effect.y ?? 0) / 720) * 100}%`,
+          x: `${(endX / 1280) * 100}%`,
+          y: `${(-endY / 720) * 100}%`,
           rotate: rotation,
           scaleX: isFlipped ? -1 : 1,
         }}

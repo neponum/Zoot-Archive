@@ -82,7 +82,18 @@ async function startServer() {
     app.use(globalLimiter);
   }
 
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
+  // Ошибку разбора/размера тела API должен возвращать JSON-ом, а не
+  // HTML-страницей Express: иначе клиент показывает «JSON.parse ...».
+  app.use((err: any, _req: any, res: any, next: any) => {
+    if (err?.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Слишком большой отчёт — попробуйте короче.' });
+    }
+    if (err instanceof SyntaxError && 'body' in err) {
+      return res.status(400).json({ error: 'Некорректный JSON в запросе.' });
+    }
+    return next(err);
+  });
 
   // API Routes FIRST
   app.use("/api/proxy", proxyRoutes);
