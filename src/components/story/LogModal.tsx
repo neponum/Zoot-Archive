@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ChevronLeft, RotateCcw, FileText, ArrowDown } from 'lucide-react';
+import { ChevronLeft, RotateCcw, FileText, ArrowDown, Link2, Check } from 'lucide-react';
 import { parseTags } from '../../lib/textUtils';
 
 interface LogModalProps {
@@ -30,7 +30,37 @@ export const LogModal: React.FC<LogModalProps> = ({
 }) => {
   const [showFull, setShowFull] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [copiedLine, setCopiedLine] = useState<number | null>(null);
   const [visibleLogCount, setVisibleLogCount] = useState<number>(LOG_INITIAL_COUNT);
+
+  const copyLineLink = async (lineIndex: number) => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('line', String(lineIndex));
+    const text = url.toString();
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Fallback для http/WebView, где Clipboard API недоступен.
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        /* буфер недоступен — молча оставляем */
+      }
+      area.remove();
+    }
+    setCopiedLine(lineIndex);
+    window.setTimeout(() => {
+      setCopiedLine((prev) => (prev === lineIndex ? null : prev));
+    }, 1500);
+  };
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   // Keeps the viewport anchored when older records are prepended above.
   const scrollAnchorRef = useRef<{ height: number; top: number } | null>(null);
@@ -203,7 +233,7 @@ export const LogModal: React.FC<LogModalProps> = ({
                       
                       {/* Dialogue Text */}
                       <div className="w-full portrait:w-full landscape:w-2/3 md:w-2/3 text-left relative pl-1 portrait:pl-1.5 landscape:pl-0 md:pl-0">
-                        <p className="text-white portrait:text-white/95 text-sm portrait:text-[14px] portrait:leading-[1.5] landscape:text-base md:text-[20px] leading-[1.6] font-normal tracking-wide drop-shadow-md pr-12">
+                        <p className="text-white portrait:text-white/95 text-sm portrait:text-[14px] portrait:leading-[1.5] landscape:text-base md:text-[20px] leading-[1.6] font-normal tracking-wide drop-shadow-md pr-20">
                           {segments.map((seg, sIdx) => (
                             <span
                               key={sIdx}
@@ -220,27 +250,44 @@ export const LogModal: React.FC<LogModalProps> = ({
                           ))}
                         </p>
                         
-                        {/* Jump Button */}
-                        {onJumpToLine && canJump && (
+                        {/* Line actions: jump (if viewed) + copy share link */}
+                        <div className="absolute right-0 top-1/2 portrait:top-1.5 -translate-y-1/2 portrait:translate-y-0 flex items-center gap-0.5">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (historyMatch && (historyMatch as any).stateSnapshot) {
-                                onJumpToLine(
-                                  (historyMatch as any).lineIndex, 
-                                  (historyMatch as any).stateSnapshot, 
-                                  (historyMatch as any).audioSnapshot, 
-                                  historyIdx
-                                );
-                              }
+                              void copyLineLink(item.lineIndex);
                             }}
-                            className="absolute right-0 top-1/2 portrait:top-1.5 -translate-y-1/2 portrait:translate-y-0 opacity-40 portrait:opacity-75 md:opacity-20 hover:opacity-100 group-hover:opacity-100 p-2.5 text-white hover:bg-white/10 rounded-full transition-all flex items-center gap-2 cursor-pointer touch-manipulation"
-                            title="Jump to this line"
-                            aria-label="Jump to this line"
+                            className="opacity-40 portrait:opacity-75 md:opacity-20 hover:opacity-100 group-hover:opacity-100 p-2.5 text-white hover:bg-white/10 rounded-full transition-all flex items-center gap-2 cursor-pointer touch-manipulation"
+                            title={isRu ? 'Скопировать ссылку на эту реплику' : 'Copy link to this line'}
+                            aria-label={isRu ? 'Скопировать ссылку на эту реплику' : 'Copy link to this line'}
                           >
-                            <RotateCcw className="w-5 h-5 portrait:w-4.5 portrait:h-4.5" />
+                            {copiedLine === item.lineIndex ? (
+                              <Check className="w-5 h-5 portrait:w-4.5 portrait:h-4.5" />
+                            ) : (
+                              <Link2 className="w-5 h-5 portrait:w-4.5 portrait:h-4.5" />
+                            )}
                           </button>
-                        )}
+                          {onJumpToLine && canJump && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (historyMatch && (historyMatch as any).stateSnapshot) {
+                                  onJumpToLine(
+                                    (historyMatch as any).lineIndex, 
+                                    (historyMatch as any).stateSnapshot, 
+                                    (historyMatch as any).audioSnapshot, 
+                                    historyIdx
+                                  );
+                                }
+                              }}
+                              className="opacity-40 portrait:opacity-75 md:opacity-20 hover:opacity-100 group-hover:opacity-100 p-2.5 text-white hover:bg-white/10 rounded-full transition-all flex items-center gap-2 cursor-pointer touch-manipulation"
+                              title={isRu ? 'Перейти к этой реплике' : 'Jump to this line'}
+                              aria-label={isRu ? 'Перейти к этой реплике' : 'Jump to this line'}
+                            >
+                              <RotateCcw className="w-5 h-5 portrait:w-4.5 portrait:h-4.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );

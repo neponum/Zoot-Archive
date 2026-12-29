@@ -44,6 +44,19 @@ import { AUTO_ADVANCE_DELAY, SKIP_SPEEDS } from '../constants';
 /** Сколько первых строк главы грузим до старта (остальное — по мере чтения). */
 const PRELOAD_LINE_LIMIT = 12;
 
+/**
+ * `?line=N` — открыть сцену с указанной строки (0-based индекс строки
+ * распарсенного сценария, тот же, что показывается в баг-репорте).
+ * Некорректное значение игнорируем.
+ */
+function readStartLineParam(): number | null {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('line');
+  if (raw === null || raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 /** Имена эффектов из строк сценария (`[bgeffect]`, `[effect]`). */
 const effectNames = (lines: StoryLine[]): string[] =>
   lines
@@ -170,8 +183,15 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   }));
   const [activeStoryTxt, setActiveStoryTxt] = React.useState(storyTxt);
 
-  // Загрузка сцены начинается только после нажатия «Загрузить историю».
-  const [started, setStarted] = React.useState(autoStart);
+  /** Стартовая строка из `?line=N`: применяется один раз к первой сцене. */
+  const initialLineRef = useRef<number | null>(readStartLineParam());
+  /** processLine уже запущен переходом по ссылке — не запускать сцену с нуля. */
+  const initialLineAppliedRef = useRef(false);
+  // Загрузка сцены начинается только после нажатия «Загрузить историю»,
+  // но ссылка с `?line=N` должна сразу открывать нужное место.
+  const [started, setStarted] = React.useState(
+    () => autoStart || initialLineRef.current !== null
+  );
   const [loading, setLoading] = React.useState(false);
   const [isReadyToStart, setIsReadyToStart] = React.useState(false);
   const [preloadProgress, setPreloadProgress] = React.useState({ loaded: 0, total: 0, currentFile: '' });
@@ -250,6 +270,10 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
   const processToken = useRef({});
   const currentIndexRef = useRef(0);
+  /** Актуальный `processLine` (замыкает уже загруженные `lines`) — для перехода по ссылке. */
+  const processLineRef = useRef<((startIndex: number, fastForwardTo?: number) => Promise<void>) | null>(null);
+  const linesRef = useRef<StoryLine[]>(lines);
+  linesRef.current = lines;
   /** Прерывает повторную предзагрузку при уходе из читалки. */
   const retryControllerRef = useRef<AbortController | null>(null);
   const characterSlotsRef = useRef(characterSlots);
@@ -511,7 +535,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     currentIndexRef.current = currentIndex;
   }, [currentIndex]);
 
-  const processLine = useCallback(async (startIndex: number) => {
+  const processLine = useCallback(async (startIndex: number, fastForwardTo?: number) => {
     const token = {};
     processToken.current = token;
     // Отложенное аудио и тряска предыдущей сцены не сбрасываются здесь:
@@ -522,6 +546,15 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       let index = startIndex;
       let lastDispatchedIndex = startIndex;
       let localPredicateMismatch = predicateMismatchRef.current;
+      // Переход по ссылке `?line=N`: тихо проигрываем строки до N, восстанавливая
+      // фон, спрайты, эффекты и музыку, но не останавливаясь на репликах.
+      const fastForward =
+        typeof fastForwardTo === 'number' && fastForwardTo > startIndex
+          ? fastForwardTo
+          : null;
+      let fastForwardBgm: StoryLine | null = null;
+      let bgmVersion = 0;
+      let fastForwardBgmStarted = false;
 
       // If starting at a non-dialogue step (e.g. blockers, camera moves, character transitions),
       // clear the previous dialogue text so stale text doesn't linger or flash during animations
@@ -550,8 +583,46 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       while (index < lines.length) {
         if (processToken.current !== token) return;
         currentIndexRef.current = index;
-        const isSkipping = isSkippingRef.current;
+        const isFastForwarding = fastForward !== null && index < fastForward;
+        const isSkipping = isSkippingRef.current || isFastForwarding;
         const line = lines[index];
+
+        if (fastForward !== null && !fastForwardBgmStarted && index >= fastForward) {
+          fastForwardBgmStarted = true;
+          const savedBgm = fastForwardBgm;
+          if (savedBgm?.assetName) {
+            const version = bgmVersion;
+            const savedToken = token;
+            void (async () => {
+              try {
+                const url = await getAudioUrl('music', savedBgm.assetName!);
+                if (!url || processToken.current !== savedToken || bgmVersion !== version) return;
+                let introUrl: string | undefined;
+                if (savedBgm.introAssetName) {
+                  introUrl = await getAudioUrl('music', savedBgm.introAssetName);
+                  if (processToken.current !== savedToken || bgmVersion !== version) return;
+                }
+                currentBgmRef.current = {
+                  url,
+                  volume: savedBgm.volume || 0.5,
+                  introUrl,
+                  assetName: savedBgm.assetName,
+                  introAssetName: savedBgm.introAssetName,
+                };
+                audioManager.playBGM(
+                  url,
+                  savedBgm.volume || 0.5,
+                  1000,
+                  introUrl,
+                  savedBgm.assetName,
+                  savedBgm.introAssetName
+                );
+              } catch {
+                /* музыка не критична для перехода к строке */
+              }
+            })();
+          }
+        }
 
         if (line.type === 'predicate') {
           if (line.references && line.references.length > 0) {
@@ -595,6 +666,14 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           }
 
           case 'decision':
+            if (isFastForwarding) {
+              // Переход по ссылке через развилку: детерминированно берём
+              // первый вариант, чтобы не сломать ветвление predicate-строк.
+              const firstValue = line.values?.[0] || '1';
+              selectedChoicesRef.current.clear();
+              selectedChoicesRef.current.add(firstValue);
+              break;
+            }
             skipBlockerRef.current = false;
             // Выбор нельзя «пролистнуть» отложенным кликом.
             pendingAdvanceRef.current = false;
@@ -606,6 +685,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             return;
 
           case 'subtitle':
+            if (isFastForwarding) break;
             if (line.text) {
               skipBlockerRef.current = false;
               dispatch({ type: 'ADD_TO_HISTORY', payload: { speaker: null, text: line.text, lineIndex: index, audioSnapshot: currentBgmRef.current } });
@@ -620,6 +700,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'popup':
+            if (isFastForwarding) break;
             if (line.text && line.text.trim().length > 0) {
               skipBlockerRef.current = false;
               dispatch({ type: 'ADD_TO_HISTORY', payload: { speaker: line.title || null, text: line.text, lineIndex: index, audioSnapshot: currentBgmRef.current } });
@@ -630,6 +711,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'dialogue':
+            if (isFastForwarding) break;
             if (line.text && line.text.trim().length > 0) {
               skipBlockerRef.current = false;
               dispatch({ type: 'ADD_TO_HISTORY', payload: { speaker: line.characterName || null, text: line.text, lineIndex: index, audioSnapshot: currentBgmRef.current } });
@@ -926,6 +1008,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'charactercutin':
+            if (isFastForwarding) break;
             if (line.assetName) {
               const { bodyUrl, faceUrl, faceRect } = await getCharacterAssetInfo(line.assetName);
               if (processToken.current !== token) return;
@@ -941,8 +1024,10 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'dialog':
-            dispatch({ type: 'SET_DIALOGUE', payload: { speaker: null, text: '', line: null } });
-            dispatch({ type: 'SET_TYPEWRITER_FINISHED', payload: true });
+            if (!isFastForwarding) {
+              dispatch({ type: 'SET_DIALOGUE', payload: { speaker: null, text: '', line: null } });
+              dispatch({ type: 'SET_TYPEWRITER_FINISHED', payload: true });
+            }
             if (line.duration && !isSkipping) {
               dispatch({ type: 'SET_BLOCKING', payload: true });
               if (!await waitForCompletion(line.duration)) return;
@@ -1056,6 +1141,11 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'music':
+            if (isFastForwarding) {
+              fastForwardBgm = line;
+              break;
+            }
+            bgmVersion += 1;
             if (line.assetName) {
               const url = await getAudioUrl('music', line.assetName);
               if (processToken.current !== token) return;
@@ -1081,6 +1171,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'sound':
+            if (isFastForwarding) break;
             if (line.assetName) {
               const url = await getAudioUrl('sound', line.assetName);
               if (processToken.current !== token) return;
@@ -1123,6 +1214,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'voice':
+            if (isFastForwarding) break;
             if (line.assetName) {
               const url = await getAudioUrl('voice', line.assetName);
               if (processToken.current !== token) return;
@@ -1131,10 +1223,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'stop_voice':
+            if (isFastForwarding) break;
             audioManager.stopVoice();
             break;
 
           case 'subtitleclear':
+            if (isFastForwarding) break;
             dispatch({ type: 'SET_SUBTITLE', payload: null });
             break;
 
@@ -1153,11 +1247,17 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
 
           case 'stop_music':
+            if (isFastForwarding) {
+              fastForwardBgm = null;
+              break;
+            }
+            bgmVersion += 1;
             currentBgmRef.current = null;
             audioManager.stopBGM(line.duration !== undefined ? line.duration * 1000 : 1000);
             break;
 
           case 'stop_sound':
+            if (isFastForwarding) break;
             cancelDelayedSfx(line.channel);
             audioManager.stopSFX(line.channel, line.duration !== undefined ? line.duration * 1000 : 0);
             break;
@@ -1380,6 +1480,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             }
             break;
           case 'animtext':
+            if (isFastForwarding) break;
             dispatch({ type: 'SET_ANIM_TEXT', payload: line });
             if (line.block && line.duration !== undefined && !isSkipping) {
               dispatch({ type: 'SET_BLOCKING', payload: true });
@@ -1390,9 +1491,11 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             }
             break;
           case 'animtextclean':
+            if (isFastForwarding) break;
             dispatch({ type: 'SET_ANIM_TEXT', payload: null });
             break;
           case 'sticker': {
+            if (isFastForwarding) break;
             dispatch({ type: 'ADD_STICKER', payload: line });
 
             // If the sticker has text, we MUST wait for the player to click to proceed to the next script line.
@@ -1415,10 +1518,18 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             break;
           }
           case 'stickerclear':
+            if (isFastForwarding) break;
             dispatch({ type: 'CLEAR_STICKERS' });
             break;
 
           case 'soundvolume':
+            if (isFastForwarding) {
+              const bgm = fastForwardBgm as StoryLine | null;
+              if (line.channel === 'music' && bgm) {
+                fastForwardBgm = { ...bgm, volume: line.volume ?? 1 };
+              }
+              break;
+            }
             if (line.channel === 'music') {
               const fadetime = line.duration !== undefined ? line.duration * 1000 : 0;
               audioManager.setBGMVolume(line.volume ?? 1, fadetime);
@@ -1742,6 +1853,34 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       }
     }
   }, [lines]);
+
+  processLineRef.current = processLine;
+
+  /** Переход к строке из `?line=N` после загрузки сцены (один раз). */
+  const applyInitialLine = useCallback(async (parsed: StoryLine[]) => {
+    const startLine = initialLineRef.current;
+    if (startLine === null) return;
+    initialLineRef.current = null;
+    const target = Math.min(startLine, parsed.length - 1);
+    if (target <= 0) return;
+    const nextFrame = () =>
+      new Promise<void>((resolve) => {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => resolve());
+        } else {
+          setTimeout(resolve, 0);
+        }
+      });
+    for (let attempt = 0; attempt < 10 && linesRef.current.length !== parsed.length; attempt += 1) {
+      await nextFrame();
+    }
+    const run = processLineRef.current;
+    if (!run || linesRef.current.length !== parsed.length) return;
+    initialLineAppliedRef.current = true;
+    await run(0, target);
+    // Даём React применить состояние перед показом читалки.
+    await nextFrame();
+  }, []);
 
   const jumpToLine = useCallback((lineIndex: number, snapshotStateRaw: string, audioSnapshot: any, historyIndex: number) => {
     // 1. cancel current processing
@@ -2127,6 +2266,9 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
         // а `[bgeffect]` догоняет её через несколько секунд (в TL-ST-1 их два
         // подряд, и они должны появиться вместе с картинкой).
         await fxReady;
+        if (cancelled) return;
+        await applyInitialLine(parsed);
+        if (cancelled) return;
         setLoading(false);
         setIsReadyToStart(true);
       } catch (err) {
@@ -2143,7 +2285,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       // Ушли из главы/сменили сцену: фоновые запросы avgfx больше не нужны.
       cancelStoryFxPrefetch();
     };
-  }, [activeStoryTxt, customScript, translator, lang, started, clearSceneTimers]);
+  }, [activeStoryTxt, customScript, translator, lang, started, clearSceneTimers, applyInitialLine]);
 
   // Initialize volumes from audioManager
   useEffect(() => {
@@ -2176,6 +2318,10 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
   useEffect(() => {
     if (lines.length > 0 && !loading && isReadyToStart) {
+      if (initialLineAppliedRef.current) {
+        initialLineAppliedRef.current = false;
+        return;
+      }
       if (currentIndex === 0) {
         processLine(0);
       }
@@ -2362,6 +2508,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
       setPreloadFailures(blocking);
       return;
     }
+    await applyInitialLine(parsed);
+    if (controller.signal.aborted) return;
     setLoading(false);
     setIsReadyToStart(true);
   };

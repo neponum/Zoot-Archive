@@ -133,7 +133,88 @@ async function fetchFirstScriptSource(urls: string[]): Promise<string | null> {
   });
 }
 
-export async function fetchWithTimeout(url: string, options: RequestInit = {}, timeout = 30000): Promise<Response> {
+interface FetchWithTimeoutInit extends RequestInit {
+  /**
+   * Для `raw.githubusercontent.com`: сначала ждать свежий raw, а jsDelivr
+   * использовать только как запасное зеркало. По умолчанию зеркало пробуется
+   * первым (быстрее и обходит 429/блокировки).
+   */
+  preferDirect?: boolean;
+  /** Сколько миллисекунд ждать raw, прежде чем взять зеркало. */
+  directGraceMs?: number;
+}
+
+/**
+ * Свежий raw в приоритете над jsDelivr: ветку `main` jsDelivr кэширует
+ * до 12 часов, а браузерный Cache-Control — до 7 дней. Запросы идут
+ * параллельно: raw имеет приоритет, но если он не ответил за `graceMs`,
+ * берём зеркало (для сетей, где GitHub недоступен).
+ */
+async function fetchFreshRaw(
+  url: string,
+  jsDelivrUrl: string | null,
+  options: RequestInit,
+  timeout: number,
+  graceMs: number
+): Promise<Response> {
+  const rawController = new AbortController();
+  const rawTimer = setTimeout(() => rawController.abort(), timeout);
+  const rawResult: Promise<Response | Error> = platform
+    .fetch(url, { ...options, signal: rawController.signal })
+    .then(
+      (response) => {
+        clearTimeout(rawTimer);
+        return response;
+      },
+      (error) => {
+        clearTimeout(rawTimer);
+        return error instanceof Error ? error : new Error(String(error));
+      }
+    );
+
+  let mirrorResult: Promise<Response | null> = Promise.resolve(null);
+  if (jsDelivrUrl) {
+    mirrorResult = (async () => {
+      const mirrorController = new AbortController();
+      const mirrorTimer = setTimeout(() => mirrorController.abort(), Math.min(timeout, 10000));
+      try {
+        return await platform.fetch(jsDelivrUrl, { ...options, signal: mirrorController.signal });
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(mirrorTimer);
+      }
+    })();
+  }
+
+  const TIMEOUT = Symbol('raw-timeout');
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
+  const first = await Promise.race([
+    rawResult,
+    new Promise<typeof TIMEOUT>((resolve) => {
+      graceTimer = setTimeout(() => resolve(TIMEOUT), Math.max(0, graceMs));
+    }),
+  ]);
+  if (graceTimer) clearTimeout(graceTimer);
+
+  if (first !== TIMEOUT && !(first instanceof Error) && first.ok) {
+    return first;
+  }
+
+  // raw не ответил вовремя или вернул ошибку: пробуем зеркало.
+  const mirror = await mirrorResult;
+  if (mirror && mirror.ok) return mirror;
+
+  const raw = first === TIMEOUT ? await rawResult : first;
+  if (raw instanceof Error) {
+    if (mirror) return mirror;
+    throw raw;
+  }
+  return raw;
+}
+
+export async function fetchWithTimeout(url: string, options: FetchWithTimeoutInit = {}, timeout = 30000): Promise<Response> {
+  const { preferDirect = false, directGraceMs = 2500, ...fetchOptions } = options;
   const proxyPrefixes = [
     'https://raw.githubusercontent.com/ArknightsAssets/ArknightsGamedata/master/',
     'https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData/master/',
@@ -146,6 +227,38 @@ export async function fetchWithTimeout(url: string, options: RequestInit = {}, t
   ];
   const isEligibleForProxy = proxyPrefixes.some(prefix => url.startsWith(prefix));
 
+  // Переводы и индекс авторов меняются часто: свежий raw важнее скорости зеркала.
+  if (preferDirect && url.startsWith('https://raw.githubusercontent.com/')) {
+    try {
+      return await fetchFreshRaw(
+        url,
+        convertToJsDelivr(url),
+        fetchOptions,
+        timeout,
+        directGraceMs
+      );
+    } catch (error) {
+      // Последний шанс — серверный прокси (он берёт raw свежим).
+      if (isEligibleForProxy) {
+        try {
+          const proxyController = new AbortController();
+          const proxyId = setTimeout(() => proxyController.abort(), timeout);
+          try {
+            return await platform.fetch(platform.proxyUrl(url), {
+              ...fetchOptions,
+              signal: proxyController.signal,
+            });
+          } finally {
+            clearTimeout(proxyId);
+          }
+        } catch {
+          /* вернём исходную ошибку */
+        }
+      }
+      throw error;
+    }
+  }
+
   // If it's a raw.githubusercontent.com URL, prefer jsDelivr CDN first (prevents 429 rate limits & fast delivery)
   if (url.startsWith('https://raw.githubusercontent.com/')) {
     const jsDelivrUrl = convertToJsDelivr(url);
@@ -154,7 +267,7 @@ export async function fetchWithTimeout(url: string, options: RequestInit = {}, t
         const jsDelivrController = new AbortController();
         const jsDelivrId = setTimeout(() => jsDelivrController.abort(), Math.min(timeout, 10000));
         const jsDelivrResponse = await platform.fetch(jsDelivrUrl, {
-          ...options,
+          ...fetchOptions,
           signal: jsDelivrController.signal
         });
         clearTimeout(jsDelivrId);
@@ -174,7 +287,7 @@ export async function fetchWithTimeout(url: string, options: RequestInit = {}, t
   let useProxy = false;
   try {
     const response = await platform.fetch(url, {
-      ...options,
+      ...fetchOptions,
       signal: controller.signal
     });
     clearTimeout(id);
@@ -205,7 +318,7 @@ export async function fetchWithTimeout(url: string, options: RequestInit = {}, t
         const jsDelivrController = new AbortController();
         const jsDelivrId = setTimeout(() => jsDelivrController.abort(), Math.min(timeout, 10000));
         const jsDelivrResponse = await platform.fetch(jsDelivrUrl, {
-          ...options,
+          ...fetchOptions,
           signal: jsDelivrController.signal
         });
         clearTimeout(jsDelivrId);
@@ -224,7 +337,7 @@ export async function fetchWithTimeout(url: string, options: RequestInit = {}, t
     const proxyId = setTimeout(() => proxyController.abort(), timeout);
     try {
       const response = await platform.fetch(proxyUrl, {
-        ...options,
+        ...fetchOptions,
         signal: proxyController.signal
       });
       clearTimeout(proxyId);
@@ -596,7 +709,11 @@ export async function checkScriptExists(
 
   const found = await firstWorking(candidates, 1, async (urlStr) => {
     try {
-      const response = await fetchWithTimeout(urlStr, { method: 'HEAD' }, 3000);
+      const response = await fetchWithTimeout(
+        urlStr,
+        { method: 'HEAD', preferDirect: true },
+        3000
+      );
       if (!response.ok) return null;
       const contentType = response.headers.get('content-type');
       if (contentType && contentType.includes('text/html')) return null;
@@ -786,39 +903,49 @@ function loadEpisodeTranslationIndex(
   if (existing) return existing;
 
   const task = (async () => {
-    const cacheKey = `translation-index:${lang}:v4`;
+    // Ключ — абсолютный URL: Cache Storage не принимает имена без схемы.
+    const cacheKey = `https://rhodes.monster/__cache__/translation-index/${lang}/v5`;
+    const legacyKey = `translation-index:${lang}:v4`;
+
+    // Сеть — первым источником. Индекс обновляется вместе с переводами,
+    // а вечный кэш раньше держал старые привязки сцен к уже удалённым CSV.
+    for (const url of EPISODE_INDEX_URLS(lang)) {
+      // raw важнее зеркала: jsDelivr кэширует ветку main до 12 часов и может
+      // отдавать устаревший индекс без `scenes` или со старыми авторами.
+      try {
+        const response = await fetchWithTimeout(
+          url,
+          { cache: 'no-cache', preferDirect: true },
+          8000
+        );
+        if (!response.ok) continue;
+        const data = (await response.json()) as Record<string, EpisodeTranslationInfo>;
+        if (!data || typeof data !== 'object') continue;
+        CacheService.cacheJson(cacheKey, data).catch(() => {});
+        CacheService.deleteCachedJson(legacyKey).catch(() => {});
+        return data;
+      } catch {
+        /* пробуем следующий адрес */
+      }
+    }
+
+    // Сеть недоступна — офлайн-фолбэк на последний удачный индекс.
     try {
       const cached = await CacheService.getCachedJson<Record<string, EpisodeTranslationInfo>>(cacheKey);
       if (cached && typeof cached === 'object') return cached;
     } catch {
       /* кэш недоступен */
     }
-
-    for (const url of EPISODE_INDEX_URLS(lang)) {
-      // Идём напрямую: fetchWithTimeout для raw-URL сначала пробует jsDelivr,
-      // а тот кэширует ветку main и отдаёт устаревший индекс без `scenes`.
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      try {
-        const response = await platform.fetch(url, {
-          cache: 'no-cache',
-          signal: controller.signal,
-        });
-        if (!response.ok) continue;
-        const data = (await response.json()) as Record<string, EpisodeTranslationInfo>;
-        if (!data || typeof data !== 'object') continue;
-        CacheService.cacheJson(cacheKey, data).catch(() => {});
-        return data;
-      } catch {
-        /* пробуем следующий адрес */
-      } finally {
-        clearTimeout(timer);
-      }
-    }
     return null;
   })();
 
   episodeIndexPromises.set(lang, task);
+  void task.then((data) => {
+    // Не запоминаем неудачу на всю сессию: при следующем запросе пробуем снова.
+    if (!data && episodeIndexPromises.get(lang) === task) {
+      episodeIndexPromises.delete(lang);
+    }
+  });
   return task;
 }
 
@@ -993,7 +1120,11 @@ export async function fetchStoryScript(storyPath: string, langOverride?: Languag
       // источником, CacheService — офлайн-фолбэк. На отрицательный probe не
       // опираемся, чтобы только что добавленный перевод открывался сразу.
       const found = await firstWorking(csvUrls, 1, async (csvUrl) => {
-        const response = await fetchWithTimeout(csvUrl, { cache: 'no-cache' }, 5000);
+        const response = await fetchWithTimeout(
+          csvUrl,
+          { cache: 'no-cache', preferDirect: true },
+          5000
+        );
         if (!response.ok) return null;
         const fresh = await response.text();
         if (isBadScriptText(fresh)) return null;

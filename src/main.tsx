@@ -14,8 +14,10 @@ import {
   attachServiceWorker,
   checkUpdateOnPageLoad,
   markUpdateAvailable,
+  maybeApplyPendingUpdate,
   startUpdateWatcher,
 } from './utils/appUpdate';
+import { isReaderRoute } from './utils/storyRoutes';
 
 // Поддомены operators/terminal/terra/translation открывают свой раздел
 // ещё до монтирования React — без вспышки главной страницы.
@@ -47,6 +49,11 @@ if ('serviceWorker' in navigator && platform.kind === 'web') {
         immediate: true,
         onNeedRefresh() {
           markUpdateAvailable();
+          // В читалке не перезагружаемся посреди сцены (обновление применится
+          // при выходе из неё), на остальных страницах — сразу.
+          if (!isReaderRoute(window.location.pathname)) {
+            void maybeApplyPendingUpdate();
+          }
         },
         // Браузер сам проверяет обновление service worker не чаще раза в сутки.
         // После регистрации просим проверить сразу и дальше следим за версией
