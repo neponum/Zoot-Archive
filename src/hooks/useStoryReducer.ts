@@ -614,7 +614,34 @@ export function storyReducer(state: StoryState, action: StoryAction): StoryState
             text: nextText
           };
         } else {
-          newStickers.push({ ...action.payload, _instanceId: Date.now().toString() + Math.random().toString() });
+          // Если новый стикер с тем же `id` не указал геометрию
+          // (x/y/width/alignment/size), наследуем её у прошлого такого же —
+          // иначе он уедет в центр и наложится на остальные.
+          const previousIndex = newStickers.findLastIndex(s => s.id === action.payload.id);
+          const previous = previousIndex >= 0 ? newStickers[previousIndex] : undefined;
+          const nextSticker: StoryLine = {
+            ...action.payload,
+            // Если прошлый стикер с тем же id ещё гаснет (duration=1), новый
+            // должен занять его место в AnimatePresence, а не рисоваться поверх
+            // старого текста. Тот же _instanceId отменяет exit и заменяет текст.
+            _instanceId: previous?.isExiting
+              ? previous._instanceId
+              : Date.now().toString() + Math.random().toString(),
+          };
+          if (previous?.isExiting) {
+            newStickers = newStickers.filter((s, idx) => !(idx === previousIndex && s.isExiting));
+          }
+          if (previous) {
+            const geometryKeys = [
+              'x', 'y', 'width', 'height', 'alignment', 'size', 'z', 'scale', 'color',
+            ] as const;
+            for (const key of geometryKeys) {
+              if (nextSticker[key] === undefined && previous[key] !== undefined) {
+                (nextSticker as unknown as Record<string, unknown>)[key] = previous[key];
+              }
+            }
+          }
+          newStickers.push(nextSticker);
         }
       }
       return { 
