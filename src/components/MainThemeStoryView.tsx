@@ -18,7 +18,7 @@ import {
   StoryRecollectionPage,
 } from './story/StoryRecollectionPage';
 import { Link } from 'react-router-dom';
-import { CalendarDays, ChevronDown, ListOrdered, Play, Waypoints } from 'lucide-react';
+import { ArrowUpDown, CalendarDays, ChevronDown, ListOrdered, Play, Waypoints } from 'lucide-react';
 import READING_ORDER from '../data/readingOrder.json';
 
 /** Постеры событий, у которых нет обычного баннера-арта (коллабы и свежие CN):
@@ -954,6 +954,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
   }, [initialMode]);
 
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [sortReversed, setSortReversed] = useState(false);
   const modeMenuRef = useRef<HTMLDivElement | null>(null);
   const modeTabs: Array<[StoryMode, string, string]> = isRussianUi
     ? [
@@ -2343,6 +2344,22 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
     }
   ).entries;
 
+  // Направление сортировки: стрелка переворачивает текущий список — от начала
+  // к концу или с конца в начало.
+  const visibleOrderEntries = sortReversed
+    ? [...ORDER_ENTRIES].reverse()
+    : ORDER_ENTRIES;
+  const visibleYearGroups = sortReversed
+    ? [...yearGroups]
+        .reverse()
+        .map(([year, items]) => [year, [...items].reverse()] as const)
+    : yearGroups;
+  const visibleLineGroups = sortReversed
+    ? [...lineGroups]
+        .reverse()
+        .map(({ line, items }) => ({ line, items: [...items].reverse() }))
+    : lineGroups;
+
   const renderOperatorRow = (operators: Array<{ id: string; name: string }>) => (
     <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-2.5">
       <span className="mr-1 font-mono text-[9px] uppercase tracking-[0.16em] text-white/35">
@@ -2731,7 +2748,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                 />
 
                 {storyMode === 'order'
-                  ? ORDER_ENTRIES.map((entry) => {
+                  ? visibleOrderEntries.map((entry) => {
                       if (entry.type === 'video') return renderVideoEntry(entry);
                       const items = setsByGroup.get(entry.id) ?? [];
                       return (
@@ -2790,7 +2807,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                       );
                     })
                   : storyMode === 'year'
-                  ? yearGroups.map(([year, items]) => (
+                  ? visibleYearGroups.map(([year, items]) => (
                       <section key={`year-${year}`} className="relative mb-9 sm:mb-12">
                         <div className="relative mb-3 flex items-center gap-3 sm:mb-4">
                           <span
@@ -2809,7 +2826,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                         {renderGridTiles(items)}
                       </section>
                     ))
-                  : lineGroups.map(({ line, items }) => (
+                  : visibleLineGroups.map(({ line, items }) => (
                       <section key={`line-${line.id}`} className="relative mb-9 sm:mb-12">
                         <div className="relative mb-3 flex items-center gap-2.5 sm:mb-4">
                           <span
@@ -2870,6 +2887,36 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
               <path d="M9 4v13M15 7v13" />
             </svg>
           </button>
+
+          {/* Кнопка направления сортировки: просто стрелка, нажатие меняет порядок */}
+          {storyMode !== 'map' && (
+            <button
+              type="button"
+              onClick={() => setSortReversed((value) => !value)}
+              aria-label={
+                isRussianUi
+                  ? (sortReversed ? 'Сортировка: с конца в начало' : 'Сортировка: сначала в конец')
+                  : (sortReversed ? 'Sort: end to start' : 'Sort: start to end')
+              }
+              title={
+                isRussianUi
+                  ? (sortReversed ? 'С конца в начало' : 'Сначала в конец')
+                  : (sortReversed ? 'End to start' : 'Start to end')
+              }
+              aria-pressed={sortReversed}
+              className={`flex h-11 w-11 cursor-pointer items-center justify-center transition-colors duration-200 active:scale-95 sm:h-9 sm:w-9 ${
+                sortReversed
+                  ? 'text-white hover:text-white'
+                  : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <ArrowUpDown
+                className="h-6 w-6 transition-colors duration-200 sm:h-5 sm:w-5"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            </button>
+          )}
 
           {/* Мобильный переключатель: круглая кнопка, раскрывающаяся вниз в капсулу с иконками */}
           <div ref={modeMenuRef} className="relative sm:hidden">
