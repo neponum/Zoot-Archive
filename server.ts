@@ -101,6 +101,7 @@ async function startServer() {
   // localStorage/IndexedDB не трогаем — прогресс чтения сохраняется.
   app.get("/api/clear-cache", (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
     const rawNext = typeof req.query.next === 'string' ? req.query.next : '/';
     const safeNext =
       rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/api/')
