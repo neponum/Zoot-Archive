@@ -3,6 +3,62 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="app-build" content="__BUILD_ID__" />
+    <script>
+      // Аварийное восстановление статической оболочки: если модуль приложения
+      // не загрузился (например, после деплоя у закэшированной старой страницы),
+      // один раз сбрасываем SW/кэш и перезагружаем страницу.
+      (function () {
+        var KEY = 'rhodes-shell-reload';
+        function reloadFresh(tag) {
+          try {
+            var prev = Number(sessionStorage.getItem(KEY) || 0);
+            if (prev && Date.now() - prev < 60000) return;
+            sessionStorage.setItem(KEY, String(Date.now()));
+          } catch (e) {}
+          try {
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                regs.forEach(function (r) { r.unregister(); });
+              }).catch(function () {});
+            }
+          } catch (e) {}
+          try {
+            if (window.caches && window.caches.keys) {
+              window.caches.keys().then(function (keys) {
+                keys.forEach(function (k) { window.caches.delete(k); });
+              }).catch(function () {});
+            }
+          } catch (e) {}
+          var url = new URL(window.location.href);
+          url.searchParams.set('_v', tag + '-' + Date.now());
+          setTimeout(function () { window.location.replace(url.toString()); }, 80);
+        }
+        window.addEventListener('error', function (event) {
+          var target = event.target;
+          if (
+            target &&
+            target.tagName === 'SCRIPT' &&
+            (target.type === 'module' || /\/assets\//.test(target.src || ''))
+          ) {
+            reloadFresh('entry');
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (event) {
+          var reason = event.reason;
+          var message = reason && (reason.message || String(reason));
+          if (
+            message &&
+            /dynamically imported module|importing a module script failed|loading chunk/i.test(message)
+          ) {
+            reloadFresh('chunk');
+          }
+        });
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.querySelector('.stage-loader')) reloadFresh('shell');
+        }, 20000);
+      })();
+    </script>
     <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
     <link rel="dns-prefetch" href="https://raw.githubusercontent.com">
     <link rel="preconnect" href="https://torappu.prts.wiki" crossorigin>
