@@ -50,8 +50,10 @@ if ('serviceWorker' in navigator && platform.kind === 'web') {
         onNeedRefresh() {
           markUpdateAvailable();
           // В читалке не перезагружаемся посреди сцены (обновление применится
-          // при выходе из неё), на остальных страницах — сразу.
-          if (!isReaderRoute(window.location.pathname)) {
+          // при выходе из неё), на остальных страницах — сразу. В dev-режиме
+          // service worker обновляется на каждом изменении файлов: мгновенная
+          // перезагрузка там даёт бесконечный цикл на панели главы.
+          if (!isReaderRoute(window.location.pathname) && !import.meta.env.DEV) {
             void maybeApplyPendingUpdate();
           }
         },

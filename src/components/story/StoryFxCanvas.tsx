@@ -221,8 +221,13 @@ function qrot(q: number[], v: Vec3): Vec3 {
 
 function buildTransforms(prefabs: FxNode[]): Map<string, Transform> {
   const map = new Map<string, Transform>();
-  const walk = (node: FxNode, parent: Transform) => {
-    const localPos = (node.pos ?? [0, 0, 0]) as Vec3;
+  const walk = (node: FxNode, parent: Transform, isRoot = false) => {
+    // Корневой узел префаба задаёт точку привязки эффекта, а не смещение
+    // относительно неё: в игре позиция берётся из `[bgeffect(x,y)]`/`[effect]`.
+    // В нескольких префабах (`avg_spotlight_*`, `avg_sunlight_*`, `avg_079_ice`)
+    // root.pos сохранён из сцены-заготовки — если его прибавлять, эффект
+    // уезжает (у льда и ветра это сдвигало кадр вниз и обрезало его).
+    const localPos = isRoot ? ([0, 0, 0] as Vec3) : ((node.pos ?? [0, 0, 0]) as Vec3);
     const localRot = node.rot ?? [0, 0, 0, 1];
     const localScale = (node.scale ?? [1, 1, 1]) as Vec3;
     const scaled: Vec3 = [
@@ -248,7 +253,7 @@ function buildTransforms(prefabs: FxNode[]): Map<string, Transform> {
     for (const kid of node.kids ?? []) walk(kid, transform);
   };
   const root: Transform = { pos: [0, 0, 0], rot: [0, 0, 0, 1], scale: [1, 1, 1] };
-  for (const node of prefabs) walk(node, root);
+  for (const node of prefabs) walk(node, root, true);
   return map;
 }
 

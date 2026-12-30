@@ -129,7 +129,7 @@ export const StoryBgEffectLayer: React.FC<{
         return undefined;
       }
 
-      const holdSeconds = Math.max(0, exitSeconds ?? 0.5);
+      const holdSeconds = Math.max(0, exitSeconds ?? 0);
       setAnimFade(holdSeconds);
       setVisible(false);
       if (previous && holdSeconds > 0) {
@@ -220,10 +220,11 @@ export const StoryBgEffectSlot: React.FC<{
   const isMask = isFullscreenMaskEffect(source?.name);
   const effectX = isMask ? 0 : (source?.x ?? 0);
 
-  // Положительный `y` в `[bgeffect]` поднимает эффект, но слой фоновых
-  // эффектов в AVG стоит чуть выше нижней кромки сцены: очаг пламени
-  // (`$eb_burn` в DS-ST-1) оказывался над фоном. Верхние эффекты (`y = 0`)
-  // и отрицательные `y` не трогаем, чтобы не сдвигать солнце/снег.
+  // Координаты `x/y` в сценарии — пиксели сцены 1280×720 с центром (0, 0)
+  // и +Y вверх. Положительный `y` в `[bgeffect]` поднимает эффект, но слой
+  // фоновых эффектов в AVG стоит чуть выше нижней кромки сцены: очаг пламени
+  // (`$eb_burn` в DS-ST-1, `y=60`) оказывался над фоном. Верхние эффекты
+  // (`y = 0`) и отрицательные `y` не трогаем, чтобы не сдвигать солнце/снег.
   const rawY = source?.y ?? 0;
   const effectY = isMask ? 0 : rawY > 0 ? Math.max(0, rawY - 60) : rawY;
 

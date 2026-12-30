@@ -20,7 +20,10 @@ export interface StorySetData {
   main: boolean;
   group: string;
   deco?: string;
+  /** Синопсис главы из архива (для меню пропуска). */
   desc: string;
+  /** Внутриигровое описание ивента/главы (показывается в карточке). */
+  eventDesc?: string;
   tags: string[];
   rewardOp?: string | null;
   episodes: StoryEpisodeItem[];

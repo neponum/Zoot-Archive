@@ -45,7 +45,10 @@ const REQUIRED_FILES = [
   { name: 'operator_birthdays.json', root: 'object', purpose: 'birthday index (char_id -> MM-DD)' },
   { name: 'tags_database.json', root: 'object', purpose: 'story script AST tag dictionary' },
   { name: 'translations.json', root: 'object', purpose: 'UI localization strings' },
-  { name: 'storyDescriptionsRu.json', root: 'object', purpose: 'Russian chapter synopses (zoot-data canon)' },
+  { name: 'storyDescriptionsRu.json', root: 'object', purpose: 'Russian in-game chapter/event descriptions (zoot-data canon)' },
+  { name: 'storySynopsesRu.json', root: 'object', purpose: 'Russian chapter synopses for skip menu (zoot-data canon)' },
+  { name: 'storyEventDescriptionsEn.json', root: 'object', purpose: 'English in-game event descriptions (PRTS mixstory)' },
+  { name: 'storyEventDescriptionsZh.json', root: 'object', purpose: 'Chinese in-game event descriptions (PRTS mixstory source)' },
   { name: 'storyOperationDescriptionsRu.json', root: 'object', purpose: 'Russian operation briefs (zoot-data canon)' }
 ];
 
@@ -257,7 +260,7 @@ if (!Array.isArray(newOps) || !Array.isArray(opDb)) {
 
 print();
 print('📝 [3c/3] Story translations ↔ canon (zoot-data)');
-for (const name of ['storyDescriptionsRu.json', 'storyOperationDescriptionsRu.json']) {
+for (const name of ['storyDescriptionsRu.json', 'storySynopsesRu.json', 'storyOperationDescriptionsRu.json']) {
   const data = parsedFiles[name];
   if (!data || typeof data !== 'object') {
     printError(`   ❌ [MISSING] ${name}: cannot check canon`);

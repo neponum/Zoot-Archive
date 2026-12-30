@@ -10,7 +10,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { TranslationRepoPage } from './components/translation/TranslationRepoPage';
 import type { StoryOperationBrief } from './components/MainThemeStoryView';
 import STORY_OPERATION_DESCRIPTIONS_RU from './data/storyOperationDescriptionsRu.json';
-import STORY_DESCRIPTIONS_RU from './data/storyDescriptionsRu.json';
+import STORY_SYNOPSES_RU from './data/storySynopsesRu.json';
 import STORY_TITLES_RU from './data/storyTitlesRu.json';
 import { Analytics } from '@vercel/analytics/react';
 import { SpeedInsights } from '@vercel/speed-insights/react';
@@ -153,10 +153,10 @@ function StoryViewerRoute({
       const operationDesc = key
         ? (STORY_OPERATION_DESCRIPTIONS_RU as Record<string, string>)[key]
         : undefined;
-      const chapterDesc = params.chapter
-        ? (STORY_DESCRIPTIONS_RU as Record<string, string>)[params.chapter]
+      const chapterSynopsis = params.chapter
+        ? (STORY_SYNOPSES_RU as Record<string, string>)[params.chapter]
         : undefined;
-      const russian = operationDesc || chapterDesc?.split('\n')[0];
+      const russian = operationDesc;
 
       const titles = STORY_TITLES_RU as {
         chapters?: Record<string, string>;
@@ -173,6 +173,7 @@ function StoryViewerRoute({
       return {
         ...brief,
         desc: russian || brief.desc,
+        synopsis: chapterSynopsis || brief.synopsis,
         chapter: chapterTitle || brief.chapter,
         name: episodeTitle || brief.name,
       };
@@ -232,6 +233,7 @@ function StoryViewerRoute({
                   brief.tag = episode?.tag;
                   brief.desc =
                     episode?.desc ?? String(chapter.synopsisLines?.[0] ?? '');
+                  brief.synopsis = (chapter.synopsisLines ?? []).join('\n');
                 }
               }
             } catch {

@@ -839,6 +839,11 @@ export class StoryParser {
         };
 
       case 'multiline':
+        // `[multiline(name="罗季昂")]текст` — имя говорящего для реплики в
+        // той же строке; без него реплика уходила в «Рассказчик».
+        if (params.name || params._direct) {
+          this.currentCharacterName = params.name || params._direct;
+        }
         return {
           type: 'multiline',
           active: params.active !== 'false',

@@ -36,7 +36,8 @@ export const SkipConfirmation: React.FC<SkipConfirmationProps> = ({
   const tag = operation?.tag
     ? TAG_LABEL[operation.tag]?.[isRu ? 'ru' : 'en'] ?? operation.tag
     : undefined;
-  const desc = operation?.desc;
+  // В меню пропуска — синопсис главы (как просили), иначе описание операции.
+  const desc = operation?.synopsis || operation?.desc;
 
   return (
     <AnimatePresence>
@@ -69,7 +70,7 @@ export const SkipConfirmation: React.FC<SkipConfirmationProps> = ({
             )}
 
             {desc ? (
-              <p className="mb-10 max-w-xl whitespace-pre-line text-[11px] leading-relaxed text-white/70 md:text-[13px]">
+              <p className="mb-10 max-h-[45vh] max-w-xl overflow-y-auto whitespace-pre-line text-[11px] leading-relaxed text-white/70 md:text-[13px]">
                 {desc}
               </p>
             ) : null}

@@ -34,6 +34,8 @@ for (const entry of (READING_ORDER as {
 }
 import { getLocalStoryBgUrl, getOperatorAvatarUrl } from '../utils/assetUrls';
 import STORY_DESCRIPTIONS_RU from '../data/storyDescriptionsRu.json';
+import STORY_EVENT_DESCRIPTIONS_EN from '../data/storyEventDescriptionsEn.json';
+import STORY_SYNOPSES_RU from '../data/storySynopsesRu.json';
 import STORY_OPERATION_DESCRIPTIONS_RU from '../data/storyOperationDescriptionsRu.json';
 import STORY_TITLES_RU from '../data/storyTitlesRu.json';
 import { platform } from '../platform';
@@ -144,6 +146,41 @@ interface StoryIndexPayload {
 }
 
 /**
+ * Свежие главы приходят из архива с двумя записями на одну операцию —
+ * `Before Operation` и `After Operation` — из-за чего в сетке главы каждая
+ * плитка дублировалась. Оставляем один элемент на код операции, а тег
+ * снимаем, чтобы `openOperation` сам предложил выбор сцены до/после боя.
+ */
+function normalizeEpisodes(
+  episodes?: StoryEpisodeItem[]
+): StoryEpisodeItem[] | undefined {
+  if (!episodes?.length) return episodes;
+  const result: StoryEpisodeItem[] = [];
+  const indexByCode = new Map<string, number>();
+  for (const episode of episodes) {
+    const code = (episode.code || '').trim();
+    if (!code) {
+      result.push(episode);
+      continue;
+    }
+    const existing = indexByCode.get(code);
+    if (existing === undefined) {
+      indexByCode.set(code, result.length);
+      result.push(episode);
+      continue;
+    }
+    if (result[existing].tag !== episode.tag) {
+      const merged = { ...result[existing] };
+      delete merged.tag;
+      if (!merged.desc && episode.desc) merged.desc = episode.desc;
+      if (!merged.storyTxt && episode.storyTxt) merged.storyTxt = episode.storyTxt;
+      result[existing] = merged;
+    }
+  }
+  return result;
+}
+
+/**
  * Добавляет в карту главы, которые уже есть в архиве, но ещё не попали в
  * сгенерированный `STORYMAP_DATA`. Новая глава появляется в конце своей
  * сюжетной линии и открывается сразу в читалке — без ручной правки данных.
@@ -196,7 +233,7 @@ function mergeStoryIndex(
         ) {
           sets[existingId as string] = {
             ...existing,
-            episodes: chapter.episodes ?? [],
+            episodes: normalizeEpisodes(chapter.episodes) ?? [],
             startStoryTxt: existing.startStoryTxt || chapter.startStoryTxt,
           };
         }
@@ -219,9 +256,10 @@ function mergeStoryIndex(
         main: lines[lineIndex].id === 'mainLine',
         group: chapter.id,
         desc: synopsis,
+        eventDesc: (STORY_EVENT_DESCRIPTIONS_EN as Record<string, string>)[chapter.id],
         tags: [],
         rewardOp: null,
-        episodes: chapter.episodes ?? [],
+        episodes: normalizeEpisodes(chapter.episodes) ?? [],
         logoUrl: chapter.logoUrl || chapter.imageSrc,
         artUrl: chapter.imageSrc,
         startStoryTxt: chapter.startStoryTxt,
@@ -280,9 +318,10 @@ function mergeExtraChapters(
       main: false,
       group: chapter.id,
       desc: synopsis,
+      eventDesc: (STORY_EVENT_DESCRIPTIONS_EN as Record<string, string>)[chapter.id],
       tags: [],
       rewardOp: null,
-      episodes: chapter.episodes ?? [],
+      episodes: normalizeEpisodes(chapter.episodes) ?? [],
       logoUrl: chapter.logoUrl || '',
       artUrl: chapter.imageSrc,
       startStoryTxt: chapter.startStoryTxt,
@@ -440,6 +479,8 @@ export interface StoryOperationBrief {
   code?: string;
   name?: string;
   desc?: string;
+  /** Синопсис главы для меню пропуска. */
+  synopsis?: string;
   /** Название главы для подтверждения пропуска (`《...》`). */
   chapter?: string;
   /** Пометка эпизода: «幕间», «Interlude» и т.п. */
@@ -853,9 +894,12 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
       mergeStoryIndex(STORYMAP_DATA, storyIndex),
       extraChapters
     );
-    const descriptions = isRussianUi
-      ? (STORY_DESCRIPTIONS_RU as Record<string, string>)
+    const synopses = isRussianUi
+      ? (STORY_SYNOPSES_RU as Record<string, string>)
       : {};
+    const eventDescriptions = (isRussianUi
+      ? STORY_DESCRIPTIONS_RU
+      : STORY_EVENT_DESCRIPTIONS_EN) as Record<string, string>;
     const operationDescriptions = isRussianUi
       ? (STORY_OPERATION_DESCRIPTIONS_RU as Record<string, string>)
       : {};
@@ -867,7 +911,8 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
       : {};
     const localizedSets: Record<string, StorySetData> = {};
     for (const [id, set] of Object.entries(merged.sets)) {
-      const translated = set.group ? descriptions[set.group] : undefined;
+      const translated = set.group ? synopses[set.group] : undefined;
+      const eventDesc = set.group ? eventDescriptions[set.group] : undefined;
       const episodes = set.episodes?.map((episode) => {
         const key = set.group ? `${set.group}|${episode.code}` : '';
         const operationRu = key ? operationDescriptions[key] : undefined;
@@ -883,6 +928,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
         ...set,
         ...(chapterTitleRu ? { name: chapterTitleRu } : {}),
         desc: translated || set.desc,
+        eventDesc: eventDesc || set.eventDesc,
         ...(episodes ? { episodes } : {}),
       };
     }
@@ -936,6 +982,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
     code: string;
     name: string;
     desc?: string;
+    synopsis?: string;
     beg?: string | null;
     end?: string | null;
   } | null>(null);
@@ -1506,6 +1553,11 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
     const synopsisLines = selectedSet.desc
       ? selectedSet.desc.split('\n').filter((line) => line.trim().length > 0)
       : [];
+    // В карточке главы — внутриигровое описание ивента; если для главы его
+    // ещё нет (CN-only), остаётся синопсис из архива.
+    const eventDescLines = (selectedSet.eventDesc || selectedSet.desc || '')
+      .split('\n')
+      .filter((line) => line.trim().length > 0);
 
     // Новые главы из архива получают технический id `storyIndex_<chapter>`,
     // а галерея в stage_table сгруппирована как `setId_ssLine_<chapter>`.
@@ -1650,6 +1702,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
           code: ep.code,
           name: ep.name,
           desc: ep.desc,
+          synopsis: selectedSet.desc,
           chapter: selectedSet.name,
           tag: ep.tag,
         });
@@ -1687,6 +1740,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
           code: ep.code,
           name: ep.name,
           desc: ep.desc,
+          synopsis: selectedSet.desc,
           beg: scenes.beg,
           end: scenes.end,
         });
@@ -1697,6 +1751,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
         code: ep.code,
         name: ep.name,
         desc: ep.desc,
+        synopsis: selectedSet.desc,
         chapter: selectedSet.name,
         tag: ep.tag,
       };
@@ -1957,9 +2012,9 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                 />
               </div>
             ) : (
-              synopsisLines.length > 0 && (
+              eventDescLines.length > 0 && (
                 <div className="mb-3 w-full max-w-[360px] px-1 space-y-1 text-[11px] sm:text-xs leading-[1.7] tracking-[0.02em] text-[#b8bcc2] font-normal text-center shrink-0">
-                  {synopsisLines.map((line, index) => (
+                  {eventDescLines.map((line, index) => (
                     <p key={index} className="m-0">
                       {line}
                     </p>
@@ -1990,6 +2045,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                         onOpenChapter(story.storyTxt, {
                           name: story.title,
                           desc: '',
+                          synopsis: selectedSet.desc,
                           chapter: selectedSet.name,
                         })
                       }
@@ -2020,6 +2076,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                     onOpenChapter(selectedSet.startStoryTxt as string, {
                       name: selectedSet.name,
                       desc: selectedSet.desc,
+                      synopsis: selectedSet.desc,
                       chapter: selectedSet.name,
                     })
                   }
@@ -2099,6 +2156,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                         code: info.code,
                         name: info.name,
                         desc: info.desc,
+                        synopsis: info.synopsis ?? selectedSet.desc,
                         chapter: selectedSet.name,
                       });
                     }}
@@ -2118,6 +2176,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                         code: info.code,
                         name: info.name,
                         desc: info.desc,
+                        synopsis: info.synopsis ?? selectedSet.desc,
                       });
                     }}
                     className="w-full cursor-pointer border border-white/20 bg-white/[0.04] px-3 py-2 text-left text-[11px] font-bold uppercase tracking-[0.12em] text-white/80 transition-colors hover:border-white/50 hover:text-white"

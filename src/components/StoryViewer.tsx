@@ -1618,13 +1618,13 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               // `[bgeffect(layer=N)]` снимает только слой N; пустой `[bgeffect]`
               // без `layer` снимает все фоновые слои (`clearLayer: undefined`).
               if (line.layer !== undefined) {
-                bgClearFadeRef.current[line.layer] = line.duration ?? 0.5;
+                bgClearFadeRef.current[line.layer] = line.duration ?? 0;
                 bgLayerVersionRef.current[line.layer] =
                   (bgLayerVersionRef.current[line.layer] ?? 0) + 1;
               } else {
                 bgClearEpochRef.current += 1;
                 for (const layer of knownBgLayersRef.current) {
-                  bgClearFadeRef.current[layer] = line.duration ?? 0.5;
+                  bgClearFadeRef.current[layer] = line.duration ?? 0;
                 }
               }
               dispatch({ type: 'SET_BG_EFFECT', payload: { effect: null, clearLayer: line.layer } });
