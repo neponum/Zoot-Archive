@@ -66,13 +66,16 @@ export const StoryBgEffectLayer: React.FC<{
   exitSeconds?: number;
   /** true для слота `[bgeffect]`: циклические префабы живут до снятия сценарием. */
   bgSlot?: boolean;
+  /** Смещение эффекта внутри canvas (пиксели сцены 1280×720, Y вверх). */
+  offsetX?: number;
+  offsetY?: number;
   /**
    * Вызывается после того, как эффект сам отыграл и погас по прозрачности.
    * Для `[effect]` удаляет экземпляр из `activeEffects`, для одноразового
    * `[bgeffect]` — из `bgEffects` по его `id`.
    */
   onComplete?: (completedId?: string) => void;
-}> = ({ effect, lifeSeconds, exitSeconds, bgSlot = false, onComplete }) => {
+}> = ({ effect, lifeSeconds, exitSeconds, bgSlot = false, offsetX = 0, offsetY = 0, onComplete }) => {
   // Слой помнит последний показанный эффект, чтобы успеть погасить его по
   // `duration`, когда эффект снимают (`effect = null`): очистка слоя не
   // должна обрывать соседние слои.
@@ -190,6 +193,8 @@ export const StoryBgEffectLayer: React.FC<{
         name={shown.name}
         duration={lifeSeconds}
         bgSlot={bgSlot}
+        offsetX={offsetX}
+        offsetY={offsetY}
         onComplete={handleCanvasComplete}
       />
     </div>
@@ -215,30 +220,20 @@ export const StoryBgEffectSlot: React.FC<{
   if (effect) lastRef.current = effect;
   const source = effect ?? lastRef.current;
 
-  // Полноэкранные маски не сдвигаем: в act51side ST-2 `$eb_whitemask`
-  // получает x=-300/-20/300 и уезжает вбок, оставляя часть кадра открытой.
-  const isMask = isFullscreenMaskEffect(source?.name);
-  const effectX = isMask ? 0 : (source?.x ?? 0);
-
-  // Координаты `x/y` в сценарии — пиксели сцены 1280×720 с центром (0, 0)
-  // и +Y вверх. Положительный `y` в `[bgeffect]` поднимает эффект, но слой
-  // фоновых эффектов в AVG стоит чуть выше нижней кромки сцены: очаг пламени
-  // (`$eb_burn` в DS-ST-1, `y=60`) оказывался над фоном. Верхние эффекты
-  // (`y = 0`) и отрицательные `y` не трогаем, чтобы не сдвигать солнце/снег.
-  const rawY = source?.y ?? 0;
-  const effectY = isMask ? 0 : rawY > 0 ? Math.max(0, rawY - 60) : rawY;
+  // `x/y` тега `[bgeffect]` — пиксели холста 1280×720 от центра, +Y вверх.
+  // Движок кладёт их прямо на корень префаба вместо сохранённого там места
+  // (сохранённый root.pos из префаба не суммируется — см. buildTransforms).
+  const effectX = source?.x ?? 0;
+  const effectY = source?.y ?? 0;
 
   return (
-    <div
-      className="pointer-events-none absolute inset-0 z-[24]"
-      style={{
-        transform: `translate(${(effectX / 1280) * 100}%, ${(-effectY / 720) * 100}%)`,
-      }}
-    >
+    <div className="pointer-events-none absolute inset-0 z-[24]">
       <StoryBgEffectLayer
         effect={effect}
         exitSeconds={clearFadeSeconds}
         bgSlot={true}
+        offsetX={effectX}
+        offsetY={effectY}
         onComplete={
           onAutoRemove
             ? (completedId) => {

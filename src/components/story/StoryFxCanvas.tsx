@@ -18,15 +18,17 @@ import {
  * Координаты префаба — пиксели сцены 1280×720 с центром посередине и Y вверх,
  * а размеры/скорости частиц — в мировых юнитах: 1 юнит = 100 px (ортокамера
  * эффектов игры, 7.2 юнита в высоту).
+ *
+ * Рендер идёт через WebGL: шейдеры Torappu (`Additive`, `AlphaBlend`,
+ * `Disturb(CustomData)`, `Ram/Disturb`, `Dissolve`) — это композиторы с
+ * растворением, UV-дисторшном, скроллом и усилением цвета ×2, которые на
+ * Canvas2D давали неверную картинку (чёрные маски, полосы и «решётки»).
  */
 
 const DESIGN_W = 1280;
 const DESIGN_H = 720;
 const UNIT = 100;
 const MAX_PARTICLES = 1400;
-/** Лимиты глобальных кэшей: без вытеснения 287 эффектов копили сотни МБ. */
-const MAX_TINTED = 60;
-const MAX_MESH_SPRITES = 24;
 
 type Vec3 = [number, number, number];
 
@@ -36,56 +38,120 @@ interface Transform {
   scale: Vec3;
 }
 
+/** Параметры материала для шейдеров Torappu Ram / Disturb / Dissolve / Plain. */
+interface FxSpec {
+  /** Шейдер семейства Particles/Ram|Disturb|Dissolve (композитинг). */
+  ramFamily: boolean;
+  /** Аддитивное смешивание (`Blend One One`) вместо alpha-blend. */
+  additive: boolean;
+  opacity: number;
+  amount: number;
+  border: number;
+  /** Цвет материала: для plain — уже с ×2 (`_TintColor`), для composite — `_MainColor`/`_TintColor`. */
+  baseColor: [number, number, number, number];
+  mainImage: HTMLImageElement | null;
+  dissImage: HTMLImageElement | null;
+  distImage: HTMLImageElement | null;
+  auxImage: HTMLImageElement | null;
+  mainST: [number, number, number, number];
+  dissST: [number, number, number, number];
+  distST: [number, number, number, number];
+  auxST: [number, number, number, number];
+  mainSpeed: [number, number];
+  dissSpeed: [number, number];
+  distSpeed: [number, number];
+  mainCh: number;
+  dissCh: number;
+  distCh: number;
+  auxCh: number;
+  intensity: [number, number];
+  infMain: number;
+  infDiss: number;
+  hasDist: boolean;
+  hasDiss: boolean;
+  hasRamp: boolean;
+  mainWrap: [number, number];
+  dissWrap: [number, number];
+  distWrap: [number, number];
+  auxWrap: [number, number];
+}
+
+interface RuntimeQuad {
+  /** Раскрытые треугольники: [x, y, u, v, r, g, b, a] × 3 на треугольник. */
+  vertices: Float32Array;
+  vertexCount: number;
+  blend: 'add' | 'alpha';
+  spec: FxSpec;
+  alphaKeys: Array<[number, number]> | null;
+  amountKeys: Array<[number, number]> | null;
+  stop: number;
+}
+
 interface RuntimeSystem {
   system: FxSystem;
   transform: Transform;
-  texture: HTMLImageElement | HTMLCanvasElement | null;
   blend: 'add' | 'alpha';
-  /** Базовое направление в экранных координатах (y вверх). */
+  spec: FxSpec;
+  /** Кривые альфы материала из клипа (`_MainColor.a` / `_TintColor.a`). */
+  alphaKeys: Array<[number, number]> | null;
+  /** Период зацикленной кривой альфы (0 — играет один раз до конца клипа). */
+  alphaLoop: number;
+  /** Кривая растворения (`_Amount`) из клипа. */
+  amountKeys: Array<[number, number]> | null;
+  /** Длительность клипа: после неё значения держатся последним ключом. */
+  stop: number;
+  /** Направление в экранных координатах (y вверх). */
   direction: [number, number];
   spread: number;
-  /** Постоянная скорость эмиссии — для предпрогрева и грубой оценки. */
   rate: number;
-  /** `rateOverDistance`: у анимированных эмиттеров это единственный источник. */
   rateDistance: number;
   accumulator: number;
   elapsed: number;
   particles: Particle[];
   max: number;
-  tintAlpha: number;
-  /** RGB тинта материала (`renderer.tint`), умножается на цвет частицы. */
-  tint: [number, number, number];
-  /** Сколько раз уже сработал каждый burst в текущем цикле `duration`. */
   burstFired: number[];
-  /** Номер текущего цикла `duration`: на новом цикле счётчики сбрасываются. */
   cycle: number;
-  /** Размах меша у mesh-частиц (`startSize` масштабирует его вершины). */
+  /** Полный размах меша у mesh-частиц (startSize масштабирует его вершины). */
   meshX: number;
   meshY: number;
-  /**
-   * `lengthScale` у stretched billboard (`renderer.mode === 1`): частица
-   * растягивается вдоль скорости на `|lengthScale| × скорость`.
-   */
-  stretch: number;
-  /** Масштаб эмиттера при `scalingMode = 1` (Local). */
+  /** Коэффициент `startSize` (юниты → пиксели) для billboard/mesh частиц. */
   sizeScaleX: number;
   sizeScaleY: number;
-  /** `delay` модуля эмиссии: до него система молчит. */
+  stretch: number;
   delay: number;
-  /** Суб-эмиттеры: рождённая частица запускает частицы другой системы. */
   subEmitters: Array<{ target: RuntimeSystem; probability: number }>;
-  /** Скролл текстуры (`_MainUSpeed`/`_MainVSpeed`), UV/сек. */
-  scroll: [number, number];
-  /** Значение `system.elapsed`, после которого система перестаёт выпускать частицы. */
-  emitStopAt: number;
-  pattern: CanvasPattern | null;
-  /** Trail-модуль: полоса за частицей. */
   trail: {
     lifetime: number;
     minDistance: number;
+    ratio: number;
     width?: FxCurve | null;
     color?: FxGradient | null;
   } | null;
+  emitStopAt: number;
+  /** Буфер вершин частиц (переиспользуется между кадрами). */
+  vertexData: Float32Array;
+  trailData: Float32Array;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  life: number;
+  sizeX: number;
+  sizeY: number;
+  rotation: number;
+  omega: number;
+  alpha: number;
+  r: number;
+  g: number;
+  b: number;
+  uvRow: number;
+  history: Array<{ x: number; y: number; age: number }>;
+  mix: number;
+  hasTrail: boolean;
 }
 
 const CRC_TABLE = (() => {
@@ -109,86 +175,9 @@ function crc32(text: string): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-/**
- * Хэш имени свойства `_Amount` в `Animator`-клипе.
- *
- * Unity хранит в биндинге CRC имени, но со сдвинутым старшим байтом
- * (`crc32("_Amount") ^ 0xF0000000`). Раньше кривые матчились только по пути
- * узла, и из библиотеки клипов бралась чужая кривая (`_Opacity` соседнего
- * эффекта) — dissolve-маска отключалась.
- */
 const AMOUNT_ATTRIBUTE = (crc32('_Amount') ^ 0xf0000000) >>> 0;
-/** Альфа `_MainColor` и `_TintColor` в биндингах `m_ColorCurves` клипов Unity. */
 const MAIN_COLOR_ALPHA_ATTRIBUTE = (crc32('_MainColor') ^ 0xa0000000) >>> 0;
 const TINT_COLOR_ALPHA_ATTRIBUTE = (crc32('_TintColor') ^ 0x10000000) >>> 0;
-
-function sampleKeys(keys: Array<[number, number]>, time: number, fallback: number): number {
-  if (!keys.length) return fallback;
-  if (time <= keys[0][0]) return keys[0][1];
-  for (let index = 1; index < keys.length; index += 1) {
-    if (time > keys[index][0]) continue;
-    const [t0, v0] = keys[index - 1];
-    const [t1, v1] = keys[index];
-    const span = Math.max(1e-6, t1 - t0);
-    return v0 + ((v1 - v0) * (time - t0)) / span;
-  }
-  return keys[keys.length - 1][1];
-}
-
-/**
- * Статичный квад `MeshRenderer` — вторая половина AVG-эффектов.
- *
- * Часть префабов (слэши, линии, вспышки, «блики» камеры) состоит не из
- * частиц, а из квадов с материалом: у них в данных нет ни одной живой
- * системы частиц, поэтому без квадов эффект был полностью пустым.
- */
-interface RuntimeQuad {
-  texture: HTMLImageElement | HTMLCanvasElement;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rotation: number;
-  alpha: number;
-  blend: 'add' | 'alpha';
-  /** Кривая `_Amount` из клипа: растворение, которое в игре анимируется. */
-  amountKeys: Array<[number, number]> | null;
-  /** `_Amount`, на котором запечена маска: относительно него считаем альфу. */
-  amountBase: number;
-  /** Кривая альфы материала (`_MainColor.a`/`_TintColor.a`) из клипа эффекта. */
-  opacityKeys: Array<[number, number]> | null;
-  /** Длительность клипа: после неё значение держится последним ключом. */
-  stop: number;
-  /** Скролл текстуры материала (`_MainUSpeed`/`_MainVSpeed`), UV/сек. */
-  scroll: [number, number];
-  /** Смещение центра спрайта от узла: у мешей пивот не в центре. */
-  offset: [number, number];
-}
-
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  age: number;
-  life: number;
-  /** Размер в пикселях сцены: у искр он вытянутый (startSize ≠ startSizeY). */
-  sizeX: number;
-  sizeY: number;
-  /** Поворот в радианах (Unity: против часовой стрелки в Y-вверх). */
-  rotation: number;
-  /** Угловая скорость, рад/с: `rotationOverLife` интегрируется по времени. */
-  omega: number;
-  alpha: number;
-  /** Базовый RGB частицы: `startColor × tint` (умножается на `colorOverLife`). */
-  r: number;
-  g: number;
-  b: number;
-  /** Строка атласа, если у системы несколько кадров по вертикали. */
-  uvRow: number;
-  /** История позиций для trail-полосы. */
-  history: Array<{ x: number; y: number; age: number }>;
-}
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
@@ -219,14 +208,27 @@ function qrot(q: number[], v: Vec3): Vec3 {
   ];
 }
 
+/** Матрица 3×3 из кватерниона (для компенсации наклона эмиттера). */
+function qmat(q: number[]): number[] {
+  const [x, y, z, w] = q;
+  return [
+    1 - 2 * (y * y + z * z),
+    2 * (x * y - z * w),
+    2 * (x * z + y * w),
+    2 * (x * y + z * w),
+    1 - 2 * (x * x + z * z),
+    2 * (y * z - x * w),
+    2 * (x * z - y * w),
+    2 * (y * z + x * w),
+    1 - 2 * (x * x + y * y),
+  ];
+}
+
 function buildTransforms(prefabs: FxNode[]): Map<string, Transform> {
   const map = new Map<string, Transform>();
   const walk = (node: FxNode, parent: Transform, isRoot = false) => {
     // Корневой узел префаба задаёт точку привязки эффекта, а не смещение
     // относительно неё: в игре позиция берётся из `[bgeffect(x,y)]`/`[effect]`.
-    // В нескольких префабах (`avg_spotlight_*`, `avg_sunlight_*`, `avg_079_ice`)
-    // root.pos сохранён из сцены-заготовки — если его прибавлять, эффект
-    // уезжает (у льда и ветра это сдвигало кадр вниз и обрезало его).
     const localPos = isRoot ? ([0, 0, 0] as Vec3) : ((node.pos ?? [0, 0, 0]) as Vec3);
     const localRot = node.rot ?? [0, 0, 0, 1];
     const localScale = (node.scale ?? [1, 1, 1]) as Vec3;
@@ -257,26 +259,6 @@ function buildTransforms(prefabs: FxNode[]): Map<string, Transform> {
   return map;
 }
 
-/** Локальный масштаб узла: `scalingMode = Local` умножает на него размер. */
-function buildLocalScales(prefabs: FxNode[]): Map<string, Vec3> {
-  const map = new Map<string, Vec3>();
-  const walk = (node: FxNode) => {
-    map.set(node.path, (node.scale ?? [1, 1, 1]) as Vec3);
-    for (const kid of node.kids ?? []) walk(kid);
-  };
-  for (const node of prefabs) walk(node);
-  return map;
-}
-
-/**
- * Видимость узла с учётом выключенных родителей (`m_IsActive`).
- *
- * Unity-контроллер эффекта включает часть выключенных узлов сам: у
- * `avg_073_smoke_01` и `avg_079_dynameicmask` `m_IsActive = false` стоит на
- * корне, и прежняя проверка отбрасывала весь префаб. Поэтому корень считается
- * активным. У `avg_slbell_glow_01` две взаимоисключающие группы `loop`/`once`:
- * выбираем ту, что соответствует флагу лупа, а не отбрасываем обе.
- */
 function buildActivity(prefabs: FxNode[], loop: boolean): Map<string, boolean> {
   const map = new Map<string, boolean>();
   const variant = loop ? 'loop' : 'once';
@@ -305,11 +287,7 @@ function buildActivity(prefabs: FxNode[], loop: boolean): Map<string, boolean> {
     const nextSuppressed = suppressed || (isVariant && !active);
     for (const kid of node.kids ?? []) walk(kid, active, nextSuppressed, childNames, false);
   };
-  const rootNames = new Set(prefabs.map((node) => (node.name ?? '').toLowerCase()));
-  for (const node of prefabs) {
-    // Корень префаба активен всегда: включение делает контроллер эффекта.
-    walk(node, true, false, rootNames, true);
-  }
+  for (const node of prefabs) walk(node, true, false, new Set(), true);
   return map;
 }
 
@@ -344,32 +322,60 @@ function hermite(keys: number[][], t: number, fallback: number): number {
   return keys[keys.length - 1][1];
 }
 
-/** Значение кривой в момент `t` (0..1 внутри жизни частицы). */
-function sampleCurve(curve: FxCurve | null | undefined, t: number, fallback = 0): number {
+/**
+ * `MinMaxCurve` в момент `t` (0..1) для одной частицы.
+ *
+ * Unity `ParticleSystemCurveMode` (в выгрузке — `state`):
+ * 0 Constant, 1 Curve (`curve(t) × scalar`), 2 TwoCurves (между `minCurve` и
+ * `maxCurve` по `mixRand`), 3 TwoConstants (между `min` и `scalar`).
+ */
+function sampleCurve(
+  curve: FxCurve | null | undefined,
+  t: number,
+  fallback = 0,
+  mixRand = 0.5
+): number {
   if (!curve) return fallback;
-  if (curve.state >= 2) return hermite(curve.keys ?? [], t, curve.scalar);
-  return curve.scalar;
+  const r = clamp(mixRand, 0, 1);
+  if (curve.state === 0) return curve.scalar;
+  if (curve.state === 3) return curve.min + (curve.scalar - curve.min) * r;
+  if (curve.state === 1) {
+    const keys = curve.keys ?? [];
+    return keys.length ? hermite(keys, t, curve.scalar || 1) * (curve.scalar || 1) : curve.scalar;
+  }
+  const maxKeys = curve.keys ?? [];
+  const maxV = maxKeys.length
+    ? hermite(maxKeys, t, curve.scalar) * curve.scalar
+    : curve.scalar;
+  const minKeys = curve.minKeys ?? [];
+  const minV = minKeys.length
+    ? hermite(minKeys, t, curve.min) * curve.scalar
+    : curve.min * (maxKeys.length ? curve.scalar : 1);
+  return minV + (maxV - minV) * r;
 }
 
-/** Значение на старте частицы: диапазоны (state 1/3) разыгрываются случайно. */
+/** Значение кривой на старте частицы (со случайным розыгрышем). */
 function spawnValue(curve: FxCurve | null | undefined, fallback = 0): number {
   if (!curve) return fallback;
-  if (curve.state === 1) return random(curve.min, curve.scalar);
-  if (curve.state === 3) {
-    const max = hermite(curve.keys ?? [], Math.random(), curve.scalar);
-    const min = hermite(curve.minKeys ?? [], Math.random(), curve.min);
-    return random(Math.min(min, max), Math.max(min, max));
+  const r = Math.random();
+  if (curve.state === 0) return curve.scalar;
+  if (curve.state === 3) return curve.min + (curve.scalar - curve.min) * r;
+  if (curve.state === 1) {
+    const keys = curve.keys ?? [];
+    return keys.length ? hermite(keys, r, curve.scalar || 1) * (curve.scalar || 1) : curve.scalar;
   }
-  if (curve.state === 2) return hermite(curve.keys ?? [], Math.random(), curve.scalar);
-  return curve.scalar;
+  const maxKeys = curve.keys ?? [];
+  const maxV = maxKeys.length
+    ? hermite(maxKeys, r, curve.scalar) * curve.scalar
+    : curve.scalar;
+  const minKeys = curve.minKeys ?? [];
+  const minV = minKeys.length
+    ? hermite(minKeys, r, curve.min) * curve.scalar
+    : curve.min * (maxKeys.length ? curve.scalar : 1);
+  return minV + (maxV - minV) * Math.random();
 }
 
-/**
- * Верхняя оценка кривой значения (без случайного розыгрыша и сентинелов Unity).
- * Учитываем `state` MinMaxCurve: при `state = 0` поле `minScalar` в Unity хранит
- * старый дефолт (часто 5.0 при реальной константе `scalar = 0.6`), и чтение его
- * растягивало жизнь искр и слэшей до 5–6 секунд после фактического исчезновения.
- */
+/** Верхняя оценка кривой значения (без случайного розыгрыша и сентинелов Unity). */
 function estimateMaxCurve(
   curve: FxCurve | null | undefined,
   fallback: number
@@ -378,151 +384,35 @@ function estimateMaxCurve(
   const ok = (value: unknown): value is number =>
     typeof value === 'number' && Number.isFinite(value) && Math.abs(value) < 1e5;
   const values: number[] = [];
+  const scalar = ok(curve.scalar) ? Math.abs(curve.scalar) : 1;
   if (curve.state === 0) {
     if (ok(curve.scalar)) values.push(Math.abs(curve.scalar));
-  } else if (curve.state === 1) {
+  } else if (curve.state === 3) {
     if (ok(curve.scalar)) values.push(Math.abs(curve.scalar));
     if (ok(curve.min)) values.push(Math.abs(curve.min));
   } else {
-    const lists = curve.state === 3 ? [curve.keys, curve.minKeys] : [curve.keys];
+    const lists = curve.state === 2 ? [curve.keys, curve.minKeys] : [curve.keys];
     for (const list of lists) {
       for (const key of list ?? []) {
-        if (Array.isArray(key) && ok(key[1])) values.push(Math.abs(key[1]));
+        if (Array.isArray(key) && ok(key[1])) values.push(Math.abs(key[1] * scalar));
       }
     }
-    if (!values.length) {
-      if (ok(curve.scalar)) values.push(Math.abs(curve.scalar));
-      if (ok(curve.min)) values.push(Math.abs(curve.min));
-    }
+    if (!values.length && ok(curve.scalar)) values.push(Math.abs(curve.scalar));
   }
   return values.length ? Math.max(...values) : fallback;
 }
 
-/** Контроллер затухания на корневом узле префаба (`_effectDuration`). */
-function rootEffectDuration(bundle: StoryFxBundle): number {
-  const root = bundle.index.prefabs?.[0];
-  for (const component of root?.components ?? []) {
-    const value = (component.fields as Record<string, unknown> | undefined)?._effectDuration;
-    if (typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 60) {
-      return value;
-    }
+function sampleKeys(keys: Array<[number, number]>, time: number, fallback: number): number {
+  if (!keys.length) return fallback;
+  if (time <= keys[0][0]) return keys[0][1];
+  for (let index = 1; index < keys.length; index += 1) {
+    if (time > keys[index][0]) continue;
+    const [t0, v0] = keys[index - 1];
+    const [t1, v1] = keys[index];
+    const span = Math.max(1e-6, t1 - t0);
+    return v0 + ((v1 - v0) * (time - t0)) / span;
   }
-  return 0;
-}
-
-/**
- * Окно реальной эмиссии системы внутри одного цикла `duration`.
- * Системы с `rate = 0` и только burst'ом в `t = 0` выпускают частицы мгновенно,
- * а не всю `duration`; системы вообще без эмиттера (`emits: false`) не должны
- * удерживать эффект на экране.
- */
-function systemEmissionWindow(system: RuntimeSystem): { window: number; emits: boolean } {
-  const duration = Math.max(0.1, system.system.duration || 0.1);
-  const rateMax = estimateMaxCurve(system.system.rate, system.rate);
-  const rateOn =
-    system.rate > 0.01 ||
-    system.rateDistance > 0.01 ||
-    rateMax > 0.01;
-
-  let burstOn = false;
-  let lastBurst = 0;
-  for (const burst of system.system.bursts ?? []) {
-    if (estimateMaxCurve(burst.count, 1) <= 0.01) continue;
-    const t0 = Math.max(0, burst.time || 0);
-    if (t0 >= duration) continue;
-    const cycles = Math.max(1, Math.floor(burst.cycles || 1));
-    const interval = Math.max(0, burst.interval || 0);
-    const lastT = Math.min(duration - 1e-3, t0 + (cycles - 1) * interval);
-    lastBurst = Math.max(lastBurst, lastT);
-    burstOn = true;
-  }
-
-  if (!rateOn && !burstOn) return { window: 0, emits: false };
-  const window = Math.max(rateOn ? duration : 0, burstOn ? lastBurst : 0);
-  return { window, emits: true };
-}
-
-/**
- * Настраивает окна эмиссии систем (`emitStopAt`) и возвращает срок жизни
- * одноразового показа либо `null` для бесконечного фонового слота `[bgeffect]`.
- *
- * `[bgeffect]` (`bgSlot = true`): префаб с циклическими эмиттерами (огонь, снег,
- * дым, дисторшн-поля) или чисто квадовый фон живёт, пока его не снимет сценарий.
- * Префаб только из одноразовых эмиттеров (`$eb_signalInterference`, ветер,
- * ударная волна) отыгрывает один раз и гаснет — сценарии после него часто не
- * ставят `[bgeffect]` на том же слое.
- *
- * `[effect]` (`bgSlot = false`): всегда конечный срок. В скриптах у тега `[effect]`
- * не бывает `duration`, а снимающий `[effect]` встречается 5 раз на весь корпус —
- * поэтому даже префаб с циклящимися частицами (`$e_slash_cross`, `$e_shot_01`,
- * маски) должен завершиться по таймеру и удалиться, а не висеть до конца главы.
- */
-function configureLifetime(
-  bundle: StoryFxBundle,
-  systems: RuntimeSystem[],
-  quads: RuntimeQuad[],
-  bgSlot: boolean
-): number | null {
-  const rootDur = rootEffectDuration(bundle);
-  let end = 0;
-  let anyLoopingEmit = false;
-  let anyNonLoopingEmit = false;
-
-  for (const system of systems) {
-    const { window, emits } = systemEmissionWindow(system);
-    const lifeMax = Math.min(8, Math.max(0.05, estimateMaxCurve(system.system.life, 1)));
-    if (!emits) {
-      system.emitStopAt = system.delay;
-      continue;
-    }
-
-    if (system.system.loop) {
-      if (bgSlot) {
-        anyLoopingEmit = true;
-        system.emitStopAt = Infinity;
-        continue;
-      }
-      // Циклящий эмиттер в одноразовом `[effect]`: даём ему окно показа по
-      // контроллеру эффекта (не длиннее 5 с), затем прекращаем выпуск и ждём
-      // недолгого догорания уже выпущенных частиц.
-      const loopWindow =
-        rootDur > 0 ? Math.min(rootDur, Math.max(window, 2.5), 5) : Math.min(window, 5);
-      system.emitStopAt = system.delay + loopWindow;
-      end = Math.max(end, system.emitStopAt + Math.min(lifeMax, 1.2));
-    } else {
-      anyNonLoopingEmit = true;
-      system.emitStopAt = system.delay + window;
-      const trailLife = system.trail ? Math.min(4, system.trail.lifetime) : 0;
-      end = Math.max(end, system.emitStopAt + lifeMax + trailLife * 0.5);
-    }
-  }
-
-  if (bgSlot) {
-    if (anyLoopingEmit || !anyNonLoopingEmit) return null;
-    if (end <= 0) end = rootDur > 0 ? rootDur : 1.5;
-    return Math.min(12, Math.max(1.2, end + 0.15));
-  }
-
-  // Квады `MeshRenderer` — основной слой слэшей и масок: они должны оставаться
-  // на экране до конца своего показа, а не срезаться первым кадром `isIdle`.
-  // Верхняя граница — `_effectDuration` корня, если он задан на префабе.
-  for (const quad of quads) {
-    const rawQLife =
-      quad.amountKeys || quad.opacityKeys
-        ? quad.stop > 0
-          ? quad.stop
-          : 1.5
-        : quad.stop > 0
-          ? Math.min(quad.stop, 6)
-          : rootDur > 0
-            ? rootDur
-            : 1.2;
-    const qLife = rootDur > 0 ? Math.min(rawQLife, rootDur) : Math.min(rawQLife, 12);
-    end = Math.max(end, qLife);
-  }
-
-  if (end <= 0) end = rootDur > 0 ? rootDur : 1.2;
-  return Math.min(12, Math.max(1.0, end + 0.15));
+  return keys[keys.length - 1][1];
 }
 
 function sampleStops(stops: number[][], t: number, fallback: number[]): number[] {
@@ -545,37 +435,59 @@ function sampleStops(stops: number[][], t: number, fallback: number[]): number[]
 
 function sampleGradient(
   gradient: FxGradient | null | undefined,
-  t: number
+  t: number,
+  mixRand = 0.5
 ): [number, number, number, number] {
   if (!gradient) return [1, 1, 1, 1];
-  const constant = (gradient.color ?? [1, 1, 1, 1]) as number[];
-  if (gradient.state <= 0 || !gradient.colors?.length) {
-    return [constant[0], constant[1], constant[2], constant[3]];
+  const fallbackColor = (gradient.color ?? [1, 1, 1, 1]) as number[];
+  const pair = (cols?: number[][], alphas?: number[][], at = 0.5): [number, number, number, number] => {
+    if (!cols?.length) {
+      return [
+        fallbackColor[0] ?? 1,
+        fallbackColor[1] ?? 1,
+        fallbackColor[2] ?? 1,
+        fallbackColor[3] ?? 1,
+      ];
+    }
+    const c = sampleStops(cols, at, [0, 1, 1, 1, 1]);
+    let a = c[4] ?? fallbackColor[3] ?? 1;
+    if (alphas?.length) {
+      const stop = sampleStops(
+        alphas.map((entry) => [entry[0], entry[1]]),
+        at,
+        [0, a]
+      );
+      a = stop[1] ?? a;
+    }
+    return [c[1] ?? 1, c[2] ?? 1, c[3] ?? 1, a];
+  };
+  if (gradient.state <= 0) {
+    const c = gradient.color ?? [1, 1, 1, 1];
+    return [c[0] ?? 1, c[1] ?? 1, c[2] ?? 1, c[3] ?? 1];
   }
-  const color = sampleStops(gradient.colors, t, [0, 1, 1, 1, 1]);
-  let alpha = color[4] ?? constant[3];
-  if (gradient.alphas?.length) {
-    const stop = sampleStops(
-      gradient.alphas.map((entry) => [entry[0], entry[1]]),
-      t,
-      [0, alpha]
-    );
-    alpha = stop[1] ?? alpha;
+  if (gradient.state === 1) return pair(gradient.colors, gradient.alphas, t);
+  if (gradient.state === 2) {
+    const lo = gradient.minColor ?? fallbackColor;
+    const hi = gradient.color ?? [1, 1, 1, 1];
+    return [0, 1, 2, 3].map(
+      (i) => (lo[i] ?? 1) + ((hi[i] ?? 1) - (lo[i] ?? 1)) * mixRand
+    ) as [number, number, number, number];
   }
-  return [color[1] ?? 1, color[2] ?? 1, color[3] ?? 1, alpha];
+  if (gradient.state === 4) return pair(gradient.colors, gradient.alphas, mixRand);
+  const lo = pair(gradient.minColors ?? gradient.colors, gradient.minAlphas ?? gradient.alphas, t);
+  const hi = pair(gradient.colors, gradient.alphas, t);
+  return [0, 1, 2, 3].map((i) => lo[i] + (hi[i] - lo[i]) * mixRand) as [
+    number,
+    number,
+    number,
+    number,
+  ];
 }
 
 function textureHint(bundle: StoryFxBundle, texture: string): string {
   return `${bundle.index.stem} ${texture}`.toLowerCase();
 }
 
-/**
- * Базовое направление в плоскости экрана и угол разброса.
- *
- * Раньше `random(-spread, spread)` разыгрывался здесь, один раз на систему, и
- * 926 систем с конусом летели одним лучом. Теперь угол разыгрывается на
- * каждую частицу в `spawnParticle`, а функция возвращает только ось.
- */
 function resolveDirection(
   transform: Transform,
   shapeAngle: number,
@@ -585,29 +497,14 @@ function resolveDirection(
   const axis = qrot(transform.rot, [0, 0, 1]);
   const length = Math.hypot(axis[0], axis[1]);
   const spread = clamp((shapeAngle * Math.PI) / 180, 0, Math.PI);
-
   if (length > 0.15) {
     return { direction: [axis[0] / length, axis[1] / length], spread };
   }
-
-  // Сначала семантика: огонь, пар, дым и блики поднимаются, снег/дождь/пыль
-  // падают. `speed > 2` — только грубый fallback для систем без подсказки:
-  // раньше он стоял раньше `rises`, и пламя с паром падали вниз.
-  const rises = /smoke|yanwu|steam|glow|light|flame|smog|fire_|firec|firework|dust_glow/.test(
-    hint
-  );
+  const rises = /smoke|yanwu|steam|glow|light|flame|smog|fire_|firec|firework|dust_glow/.test(hint);
   const falls = /snow|xue|rain|storm|blizzard|avalanche|ash|dust|sand|fengsha|spark/.test(hint);
-
-  if (rises) {
-    return { direction: [0, 1], spread };
-  }
-  if (falls) {
-    return { direction: [0, -1], spread };
-  }
-  if (speed > 2) {
-    return { direction: [0, -1], spread };
-  }
-  // Светлячки и искры без подсказки — во все стороны (угол на частицу).
+  if (rises) return { direction: [0, 1], spread };
+  if (falls) return { direction: [0, -1], spread };
+  if (speed > 2) return { direction: [0, -1], spread };
   return { direction: [1, 0], spread: Math.PI };
 }
 
@@ -620,7 +517,6 @@ function rotated(direction: [number, number], angle: number): [number, number] {
   ];
 }
 
-/** Эйлеровы углы Unity (`ShapeModule.rotation`, градусы) в кватернион. */
 function eulerDegreesToQuat(rotation: number[] | null | undefined): number[] {
   if (!rotation || rotation.length < 3) return [0, 0, 0, 1];
   const [x, y, z] = rotation;
@@ -632,7 +528,6 @@ function eulerDegreesToQuat(rotation: number[] | null | undefined): number[] {
   const cy = Math.cos(y * half);
   const sz = Math.sin(z * half);
   const cz = Math.cos(z * half);
-  // Unity Quaternion.Euler(x, y, z) = qy * qx * qz.
   return qmul([0, sy, 0, cy], qmul([sx, 0, 0, cx], [0, 0, sz, cz]));
 }
 
@@ -645,7 +540,6 @@ function shapeOffset(system: FxSystem, transform: Transform): Vec3 {
   let local: Vec3 = [0, 0, 0];
 
   if (type === 5 || type === 15 || type === 16) {
-    // Box / BoxShell / BoxEdge.
     if (!shape.scale) return [0, 0, 0];
     const half: Vec3 = [
       (Math.abs(shape.scale[0]) * UNIT) / 2,
@@ -666,12 +560,10 @@ function shapeOffset(system: FxSystem, transform: Transform): Vec3 {
       }
     }
   } else if (type === 10 || type === 11) {
-    // Circle / CircleEdge.
     const angle = random(0, Math.PI * 2);
     const r = type === 11 ? radius : radius * Math.sqrt(Math.random());
     local = [Math.cos(angle) * r, Math.sin(angle) * r, 0];
   } else if (type === 0 || type === 1 || type === 2 || type === 3) {
-    // Sphere / Shell / Hemisphere / HemisphereShell.
     const angle = random(0, Math.PI * 2);
     const phi =
       type === 2 || type === 3 ? random(0, Math.PI / 2) : random(0, Math.PI);
@@ -682,480 +574,18 @@ function shapeOffset(system: FxSystem, transform: Transform): Vec3 {
       r * Math.sin(phi) * Math.sin(angle),
     ];
   } else if (type === 4 || type === 7 || type === 8 || type === 9) {
-    // Cone / ConeShell / ConeVolume / ConeVolumeShell: основание у z = 0.
     const angle = random(0, Math.PI * 2);
-    const r =
-      type === 4 || type === 7 ? radius : radius * Math.sqrt(Math.random());
+    const r = type === 4 || type === 7 ? radius : radius * Math.sqrt(Math.random());
     local = [Math.cos(angle) * r, Math.sin(angle) * r, 0];
   } else {
     return [0, 0, 0];
   }
-  // Поворот формы (`noise_01` у плёночной маски: Box [15, 0, 10] повёрнут
-  // на 90° вокруг X) задаёт, вдоль какой оси раскладывается толщина бокса.
-  // Без него «зерно» сыпалось одной горизонтальной полосой по центру кадра.
   const localRotation = eulerDegreesToQuat(shape.rot);
   return qrot(transform.rot, qrot(localRotation, local));
 }
 
-const tintedCache = new Map<string, HTMLCanvasElement>();
+// -- клипы и материалы --------------------------------------------------------
 
-/** Стабильный числовой id текстуры для ключей кэшей (у canvas нет `src`). */
-let textureSequence = 0;
-const textureIds = new WeakMap<object, number>();
-
-function textureId(source: HTMLImageElement | HTMLCanvasElement): number {
-  const known = textureIds.get(source);
-  if (known) return known;
-  textureSequence += 1;
-  textureIds.set(source, textureSequence);
-  return textureSequence;
-}
-
-/** LRU-чтение: использованная запись переезжает в конец. */
-function touchTinted(key: string): HTMLCanvasElement | undefined {
-  const cached = tintedCache.get(key);
-  if (!cached) return undefined;
-  tintedCache.delete(key);
-  tintedCache.set(key, cached);
-  return cached;
-}
-
-/** LRU-запись: вытесняем старейшую, но canvas не обнуляем — он может быть
- * ещё нужен текущему эффекту, и ссылка на него живёт в `RuntimeQuad`. */
-function storeTinted(key: string, canvas: HTMLCanvasElement): HTMLCanvasElement {
-  tintedCache.set(key, canvas);
-  while (tintedCache.size > MAX_TINTED) {
-    const oldest = tintedCache.keys().next().value;
-    if (oldest === undefined) break;
-    tintedCache.delete(oldest);
-  }
-  return canvas;
-}
-
-/** Маска растворения материала (`_DissolveTex` + `_Amount`/`_BorderWidth`). */
-interface DissolveMask {
-  image: HTMLImageElement;
-  amount: number;
-  border: number;
-}
-
-/**
- * Тонирует текстуру цветом материала и применяет маску растворения.
- *
- * Шейдер AVG считает альфу как `saturate((dissolve.r - _Amount) / _BorderWidth)`:
- * у `avg_062_black_01` dissolve-текстура — радиальный градиент (в центре 0,
- * по краям 1) при `_Amount = 0.451`, то есть это виньетка «темнота по краям»,
- * а не сплошная пелена. Без маски чёрный квад закрывал весь кадр.
- */
-function prepareTexture(
-  image: HTMLImageElement,
-  color: [number, number, number],
-  dissolve?: DissolveMask | null
-): HTMLCanvasElement | HTMLImageElement {
-  const near = color.map((value) => Math.round(clamp(value, 0, 1) * 255)) as [
-    number,
-    number,
-    number,
-  ];
-  const plain = near.every((value) => value > 245);
-  if (plain && !dissolve) return image;
-  const key = `${textureId(image)}|${near.join(',')}|${
-    dissolve ? `${textureId(dissolve.image)}|${dissolve.amount}|${dissolve.border}` : ''
-  }`;
-  const cached = touchTinted(key);
-  if (cached) return cached;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) return image;
-  context.drawImage(image, 0, 0);
-
-  if (!plain) {
-    context.globalCompositeOperation = 'multiply';
-    context.fillStyle = `rgb(${near[0]}, ${near[1]}, ${near[2]})`;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.globalCompositeOperation = 'destination-in';
-    context.drawImage(image, 0, 0);
-    context.globalCompositeOperation = 'source-over';
-  }
-
-  if (dissolve) {
-    const maskCanvas = document.createElement('canvas');
-    maskCanvas.width = canvas.width;
-    maskCanvas.height = canvas.height;
-    const maskContext = maskCanvas.getContext('2d', { willReadFrequently: true });
-    if (maskContext) {
-      maskContext.drawImage(dissolve.image, 0, 0, canvas.width, canvas.height);
-      const mask = maskContext.getImageData(0, 0, canvas.width, canvas.height).data;
-      const data = context.getImageData(0, 0, canvas.width, canvas.height);
-      const pixels = data.data;
-      const border = Math.max(0.0001, dissolve.border);
-      for (let index = 0; index < pixels.length; index += 4) {
-        const value = (mask[index] / 255 - dissolve.amount) / border;
-        pixels[index + 3] = Math.round(
-          pixels[index + 3] * clamp(value, 0, 1)
-        );
-      }
-      context.putImageData(data, 0, 0);
-    }
-  }
-
-  return storeTinted(key, canvas);
-}
-
-/**
- * RGB-вариант готовой текстуры частицы (`colorOverLife × tint`).
- *
- * Цвет квантуем по 10 ступеням на канал: градиент пламени даёт десяток
- * вариантов, а каждый уникальный цвет — лишний canvas на 256–1024 px.
- */
-function tintTexture(
-  texture: HTMLImageElement | HTMLCanvasElement,
-  rgb: [number, number, number]
-): HTMLImageElement | HTMLCanvasElement {
-  const quantized = rgb.map(
-    (value) => Math.round(clamp(value, 0, 1) * 9) / 9
-  ) as [number, number, number];
-  const near = quantized.map((value) => Math.round(value * 255)) as [
-    number,
-    number,
-    number,
-  ];
-  if (near.every((value) => value > 245)) return texture;
-  const key = `p|${textureId(texture)}|${near.join(',')}`;
-  const cached = touchTinted(key);
-  if (cached) return cached;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = texture.width;
-  canvas.height = texture.height;
-  const context = canvas.getContext('2d');
-  if (!context) return texture;
-  context.drawImage(texture, 0, 0);
-  context.globalCompositeOperation = 'multiply';
-  context.fillStyle = `rgb(${near[0]}, ${near[1]}, ${near[2]})`;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.globalCompositeOperation = 'destination-in';
-  context.drawImage(texture, 0, 0);
-  context.globalCompositeOperation = 'source-over';
-  return storeTinted(key, canvas);
-}
-
-/** Материал системы с растворением, если оно включено (`_Amount > 0`). */
-function dissolveMask(
-  bundle: StoryFxBundle,
-  materialNames: string[] | undefined
-): DissolveMask | null {
-  const materials = bundle.index.materials;
-  if (!materials || !materialNames?.length) return null;
-  for (const name of materialNames) {
-    const material = materials[name];
-    const floats = material?.floats;
-    // Явный выключатель растворения в шейдере: текстура `_DissolveTex` в слоте
-    // лежит, но шейдер её не использует.
-    if (floats?._UseDissolveTex === 0 || floats?._ToggleUseDissolve === 0) continue;
-    const file = material?.textures?._DissolveTex?.file;
-    const amount = floats?._Amount;
-    if (!file || typeof amount !== 'number' || amount <= 0.001) continue;
-    const image = bundle.images.get(file);
-    if (!image) continue;
-    const border = floats?._BorderWidth;
-    return {
-      image,
-      amount,
-      border: typeof border === 'number' && border > 0 ? border : 1,
-    };
-  }
-  return null;
-}
-
-/** Маска растворения конкретного материала квада. */
-function dissolveMaskForMaterial(
-  bundle: StoryFxBundle,
-  material: FxMaterial | null | undefined
-): DissolveMask | null {
-  const floats = material?.floats;
-  if (floats?._UseDissolveTex === 0 || floats?._ToggleUseDissolve === 0) return null;
-  const file = material?.textures?._DissolveTex?.file;
-  const amount = floats?._Amount;
-  if (!file || typeof amount !== 'number' || amount <= 0.001) return null;
-  const image = bundle.images.get(file);
-  if (!image) return null;
-  const border = material?.floats?._BorderWidth;
-  return {
-    image,
-    amount,
-    border: typeof border === 'number' && border > 0 ? border : 1,
-  };
-}
-
-/**
- * Средняя альфа и яркость готовой текстуры (по сетке 24×24).
- *
- * Нужна, чтобы не рисовать слой, который всё равно невидим (`_Amount`
- * растворил его целиком), и чтобы не накрыть кадр сплошной заливкой:
- * у `avg_073_blink_01` есть чёрный квад на весь экран.
- */
-const textureStatsCache = new WeakMap<
-  HTMLImageElement | HTMLCanvasElement,
-  { alpha: number; luminance: number; edge: number }
->();
-
-function textureStats(texture: HTMLImageElement | HTMLCanvasElement): {
-  alpha: number;
-  luminance: number;
-  /** Средняя альфа по краю: у «листов» на весь экран края непрозрачные. */
-  edge: number;
-} {
-  // Одна и та же текстура встречается у десятков квадов: без кэша
-  // `getImageData` пересчитывался на каждый квад при каждом компилировании.
-  const cached = textureStatsCache.get(texture);
-  if (cached) return cached;
-  const size = 24;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) return { alpha: 1, luminance: 0.5, edge: 1 };
-  context.drawImage(texture, 0, 0, size, size);
-  const data = context.getImageData(0, 0, size, size).data;
-  let alpha = 0;
-  let luminance = 0;
-  let edge = 0;
-  let edgeCount = 0;
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const index = (y * size + x) * 4;
-      const a = data[index + 3] / 255;
-      alpha += a;
-      luminance += ((0.299 * data[index] + 0.587 * data[index + 1] + 0.114 * data[index + 2]) / 255) * a;
-      if (x === 0 || y === 0 || x === size - 1 || y === size - 1) {
-        edge += a;
-        edgeCount += 1;
-      }
-    }
-  }
-  const total = Math.max(1, data.length / 4);
-  const result = {
-    alpha: alpha / total,
-    luminance: luminance / Math.max(1e-6, alpha),
-    edge: edge / Math.max(1, edgeCount),
-  };
-  textureStatsCache.set(texture, result);
-  return result;
-}
-
-const seamlessCache = new WeakMap<
-  HTMLImageElement | HTMLCanvasElement,
-  { h: boolean; v: boolean }
->();
-
-/**
- * Периодичность текстуры по краям.
- *
- * Скролл UV заворачивает текстуру, поэтому «ехать» могут только бесшовные
- * тайлы (лучи `AVG_flow_19`, полосы `mask_102`). У остальных на стыке был бы
- * видимый шов, а у текстур с прозрачной рамкой — скачущий по кадру блик.
- */
-function seamlessAxes(texture: HTMLImageElement | HTMLCanvasElement): {
-  h: boolean;
-  v: boolean;
-} {
-  const cached = seamlessCache.get(texture);
-  if (cached) return cached;
-  const size = 32;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  const result = { h: false, v: false };
-  if (context) {
-    context.drawImage(texture, 0, 0, size, size);
-    const data = context.getImageData(0, 0, size, size).data;
-    let horizontal = 0;
-    let vertical = 0;
-    let borderAlpha = 0;
-    for (let index = 0; index < size; index += 1) {
-      const left = index * size * 4;
-      const right = (index * size + size - 1) * 4;
-      const top = index * 4;
-      const bottom = ((size - 1) * size + index) * 4;
-      for (let channel = 0; channel < 4; channel += 1) {
-        horizontal += Math.abs(data[left + channel] - data[right + channel]) / 255;
-        vertical += Math.abs(data[top + channel] - data[bottom + channel]) / 255;
-      }
-      borderAlpha += data[left + 3] / 255 + data[right + 3] / 255;
-      borderAlpha += data[top + 3] / 255 + data[bottom + 3] / 255;
-    }
-    const norm = size * 4;
-    // Прозрачная рамка даёт «бесшовность» обманом: такой блик нельзя гонять.
-    const solid = borderAlpha / (size * 4) > 0.05;
-    result.h = solid && horizontal / norm < 0.06;
-    result.v = solid && vertical / norm < 0.06;
-  }
-  seamlessCache.set(texture, result);
-  return result;
-}
-
-interface MeshSprite {
-  canvas: HTMLCanvasElement;
-  /** Размер в дизайн-пикселях (до масштаба окна). */
-  width: number;
-  height: number;
-  /** Центр спрайта относительно узла. */
-  offset: [number, number];
-}
-
-const meshSpriteCache = new Map<string, MeshSprite | null>();
-
-function touchMeshSprite(key: string): MeshSprite | null | undefined {
-  if (!meshSpriteCache.has(key)) return undefined;
-  const value = meshSpriteCache.get(key) ?? null;
-  meshSpriteCache.delete(key);
-  meshSpriteCache.set(key, value);
-  return value;
-}
-
-function storeMeshSprite(key: string, sprite: MeshSprite | null): MeshSprite | null {
-  meshSpriteCache.set(key, sprite);
-  while (meshSpriteCache.size > MAX_MESH_SPRITES) {
-    const oldest = meshSpriteCache.keys().next().value;
-    if (oldest === undefined) break;
-    meshSpriteCache.delete(oldest);
-  }
-  return sprite;
-}
-
-/**
- * Запекает квад по настоящей геометрии меша.
- *
- * Меш квада — не единичный прямоугольник: лучи солнца (`AVG_plane_06`) это
- * лента из 108 треугольников, кольца и конусы тоже имеют свою форму. Каждый
- * треугольник рисуется аффинным отображением UV → экран и обрезается по
- * контуру, поэтому силуэт совпадает с игрой. Результат кешируется: спрайт
- * статичен, пересобирается только при смене материала.
- */
-function bakeMeshSprite(
-  mesh: FxMesh,
-  texture: HTMLImageElement | HTMLCanvasElement,
-  scale: [number, number],
-  key: string
-): MeshSprite | null {
-  const cached = touchMeshSprite(key);
-  if (cached !== undefined) return cached;
-  const verts = mesh.v ?? [];
-  const uvs = mesh.uv ?? [];
-  const indices = mesh.idx ?? [];
-  if (verts.length < 3 || uvs.length < verts.length || indices.length < 3) {
-    return storeMeshSprite(key, null);
-  }
-
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const point of verts) {
-    minX = Math.min(minX, point[0]);
-    maxX = Math.max(maxX, point[0]);
-    minY = Math.min(minY, point[1]);
-    maxY = Math.max(maxY, point[1]);
-  }
-  const spanX = Math.abs(scale[0]) || 1;
-  const spanY = Math.abs(scale[1]) || 1;
-  const width = Math.max(1, (maxX - minX) * spanX);
-  const height = Math.max(1, (maxY - minY) * spanY);
-
-  // Плотность спрайта: 2× дизайна, но не больше 1200 px по длинной стороне.
-  const density = Math.min(2, 1200 / Math.max(width, height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width * density));
-  canvas.height = Math.max(1, Math.round(height * density));
-  const context = canvas.getContext('2d');
-  if (!context) {
-    return storeMeshSprite(key, null);
-  }
-
-  const textureWidth = texture.width || 1;
-  const textureHeight = texture.height || 1;
-  const project = (index: number): [number, number] => [
-    (verts[index][0] - minX) * spanX * density,
-    (maxY - verts[index][1]) * spanY * density,
-  ];
-
-  for (let index = 0; index + 2 < indices.length; index += 3) {
-    const [x0, y0] = project(indices[index]);
-    const [x1, y1] = project(indices[index + 1]);
-    const [x2, y2] = project(indices[index + 2]);
-    const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
-    if (Math.abs(area) < 1e-6) continue;
-
-    const t0x = uvs[indices[index]][0] * textureWidth;
-    const t0y = (1 - uvs[indices[index]][1]) * textureHeight;
-    const t1x = uvs[indices[index + 1]][0] * textureWidth;
-    const t1y = (1 - uvs[indices[index + 1]][1]) * textureHeight;
-    const t2x = uvs[indices[index + 2]][0] * textureWidth;
-    const t2y = (1 - uvs[indices[index + 2]][1]) * textureHeight;
-
-    const f1x = t1x - t0x;
-    const f1y = t1y - t0y;
-    const f2x = t2x - t0x;
-    const f2y = t2y - t0y;
-    const det = f1x * f2y - f2x * f1y;
-    if (Math.abs(det) < 1e-6) continue;
-
-    const e1x = x1 - x0;
-    const e1y = y1 - y0;
-    const e2x = x2 - x0;
-    const e2y = y2 - y0;
-    const a = (e1x * f2y - e2x * f1y) / det;
-    const c = (e2x * f1x - e1x * f2x) / det;
-    const b = (e1y * f2y - e2y * f1y) / det;
-    const d = (e2y * f1x - e1y * f2x) / det;
-    const e = x0 - (a * t0x + c * t0y);
-    const f = y0 - (b * t0x + d * t0y);
-
-    // Треугольник расширяем на полпикселя: иначе между соседними
-    // треугольниками проступают просветы-швы.
-    const cx = (x0 + x1 + x2) / 3;
-    const cy = (y0 + y1 + y2) / 3;
-    const push = (x: number, y: number): [number, number] => {
-      const dx = x - cx;
-      const dy = y - cy;
-      const length = Math.hypot(dx, dy) || 1;
-      return [x + (dx / length) * 0.5, y + (dy / length) * 0.5];
-    };
-    const [px0, py0] = push(x0, y0);
-    const [px1, py1] = push(x1, y1);
-    const [px2, py2] = push(x2, y2);
-
-    context.save();
-    context.beginPath();
-    context.moveTo(px0, py0);
-    context.lineTo(px1, py1);
-    context.lineTo(px2, py2);
-    context.closePath();
-    context.clip();
-    context.setTransform(a, b, c, d, e, f);
-    context.drawImage(texture, 0, 0);
-    context.restore();
-  }
-
-  const sprite: MeshSprite = {
-    canvas,
-    width,
-    height,
-    offset: [((minX + maxX) / 2) * scale[0], ((minY + maxY) / 2) * scale[1]],
-  };
-  return storeMeshSprite(key, sprite);
-}
-
-/**
- * Ключ имени клипа: без регистра, разделителей и хвостов `_loop`/`_end`.
- * В `animations` лежит библиотека клипов всего пакета (у `avg_062_black_02`
- * их 47), поэтому без привязки к имени эффекта бралась чужая кривая.
- */
 function clipKey(name: string): string {
   return name
     .toLowerCase()
@@ -1163,49 +593,31 @@ function clipKey(name: string): string {
     .replace(/[^a-z0-9]+/g, '');
 }
 
-/**
- * Ядро имени без префикса `avg` и порядкового номера эффекта:
- * `avg_064_a_flash_of_knife_01` и `AVG_a_flash_of_knife_01` → одно ядро.
- */
 function clipCore(key: string): string {
   return key.replace(/^avg/, '').replace(/^\d+/, '');
 }
 
-/**
- * Порядковый номер эффекта в имени (`avg_066_...` → 66): `avg_066` и
- * `AVG_66_...` — один и тот же эффект, а `AVG_070_daoguang_01` из библиотеки
- * чужого пакета — уже нет.
- */
 function clipNumber(name: string): number | null {
   const match = /^avg[_\s-]*0*(\d+)/i.exec(name);
   return match ? Number(match[1]) : null;
 }
 
 const CLIP_END = /(?:^|[_\s-])(end|once)$/i;
+/** Клип снятия эффекта (`*_end`, `*_end_animation`): на старте не играет. */
+const CLIP_FADE_OUT = /(?:^|[_\s-])end(?:[_\s-]*animation)?$/i;
 const CLIP_LOOP = /(?:^|[_\s-])loop$/i;
 
-/**
- * Клип самого эффекта, а не первый попавшийся из библиотеки.
- *
- * Приоритет: совпадение ядра имени, затем общий префикс; для пар
- * `loop`/`end` выбираем вариант по флагу лупа. Если клип эффекта в выгрузке
- * не нашёлся (в `animations` лежат только чужие клипы), возвращаем null:
- * растворение тогда статично, и маска печётся по `material._Amount`.
- */
 function selectAnimation(bundle: StoryFxBundle): FxAnimation | null {
   const animations = bundle.index.animations ?? [];
   if (!animations.length) return null;
-
   const stemKey = clipCore(clipKey(bundle.index.stem));
   if (!stemKey) return null;
   const stemNumber = clipNumber(bundle.index.stem);
   const loop = Boolean(bundle.index.loop);
-
   let best: FxAnimation | null = null;
   let bestScore = 0;
   for (const animation of animations) {
     const number = clipNumber(animation.name);
-    // Номер эффекта в имени должен совпадать (если он вообще есть).
     if (stemNumber !== null && number !== null && stemNumber !== number) continue;
     const core = clipCore(clipKey(animation.name));
     let score = 0;
@@ -1220,9 +632,11 @@ function selectAnimation(bundle: StoryFxBundle): FxAnimation | null {
     if (score > 0) {
       if (loop) {
         if (CLIP_LOOP.test(animation.name)) score += 2;
-        else if (CLIP_END.test(animation.name)) score -= 1;
-      } else if (CLIP_END.test(animation.name)) {
-        score += 1;
+        else if (CLIP_FADE_OUT.test(animation.name)) score -= 1;
+      } else if (CLIP_FADE_OUT.test(animation.name)) {
+        // `*_end` / `*_end_animation` — клип снятия эффекта, а не появления.
+        // При наличии обычного клипа он выбираться не должен.
+        score -= 1;
       }
     }
     if (score > bestScore) {
@@ -1233,236 +647,348 @@ function selectAnimation(bundle: StoryFxBundle): FxAnimation | null {
   return best;
 }
 
-/**
- * Квады `MeshRenderer`: слэши, линии, вспышки, блики.
- *
- * Размер — геометрия меша, умноженная на масштаб узла (`sunshine_01` —
- * лента `AVG_plane_06`, а не экранный прямоугольник), поворот — из мирового
- * кватерниона. Если меша в выгрузке нет, рисуем прямоугольником по масштабу.
- */
+interface ClipCurves {
+  alpha: Map<number, Array<[number, number]>>;
+  amount: Map<number, Array<[number, number]>>;
+  stop: number;
+  /** Выбранный клип — снятие эффекта (`*_end`, `*_end_animation`). */
+  fadeOut: boolean;
+}
+
+function collectClipCurves(bundle: StoryFxBundle): ClipCurves {
+  const alpha = new Map<number, Array<[number, number]>>();
+  const amount = new Map<number, Array<[number, number]>>();
+  const animation = selectAnimation(bundle);
+  if (!animation) return { alpha, amount, stop: 0, fadeOut: false };
+  for (const curve of animation.curves) {
+    if (!curve.keys?.length) continue;
+    if (curve.attribute === AMOUNT_ATTRIBUTE) {
+      if (!amount.has(curve.path)) amount.set(curve.path, curve.keys);
+    } else if (
+      curve.attribute === MAIN_COLOR_ALPHA_ATTRIBUTE ||
+      curve.attribute === TINT_COLOR_ALPHA_ATTRIBUTE
+    ) {
+      const existing = alpha.get(curve.path);
+      // `_MainColor.a` приоритетнее `_TintColor.a` для одного узла.
+      if (!existing || curve.attribute === MAIN_COLOR_ALPHA_ATTRIBUTE) {
+        alpha.set(curve.path, curve.keys);
+      }
+    }
+  }
+  return {
+    alpha,
+    amount,
+    stop: Math.max(0, animation.stop || 0),
+    fadeOut: CLIP_FADE_OUT.test(animation.name),
+  };
+}
+
+function materialShader(material: FxMaterial | null | undefined): string {
+  return (material?.shader ?? '').toLowerCase();
+}
+
+function isRamFamily(material: FxMaterial | null | undefined): boolean {
+  const shader = materialShader(material);
+  return /\/ram\/|\/disturb\/|\/dissolve\/|ram\/disturb|disturb\(customdata\)|dissolve\s+(add|ab)/.test(
+    shader
+  );
+}
+
+function isAdditiveMaterial(material: FxMaterial | null | undefined): boolean {
+  const shader = materialShader(material);
+  if (!shader) return material?.blend !== 'alpha';
+  if (/alphablend|alpha\s*blended|dissolve\s+ab\b|dissolve\/dissolve\s+ab/.test(shader)) return false;
+  if (/additive|dissolve\s+add\b/.test(shader)) return true;
+  const dst = material?.floats?._DstBlend;
+  if (dst === 1 || dst === 0) return true;
+  if (dst === 2 || dst === 5 || dst === 10) return false;
+  return material?.blend !== 'alpha';
+}
+
+function materialColorFor(material: FxMaterial, plainTint: boolean): [number, number, number, number] {
+  const colors = material.colors ?? {};
+  let color: number[] | undefined;
+  if (plainTint) {
+    color = colors._TintColor ?? colors._Color;
+  } else {
+    color = colors._MainColor ?? colors._TintColor ?? colors._Color;
+  }
+  const r = color?.[0] ?? 1;
+  const g = color?.[1] ?? 1;
+  const b = color?.[2] ?? 1;
+  const a = color?.[3] ?? 1;
+  // Legacy particle shaders (Additive / AlphaBlend) вычисляют `2 × _TintColor`.
+  const mul = plainTint ? 2 : 1;
+  return [r * mul, g * mul, b * mul, a * mul];
+}
+
+function texST(material: FxMaterial, slot: string): [number, number, number, number] {
+  const entry = material.textures?.[slot];
+  const scale = entry?.scale ?? [1, 1];
+  const offset = entry?.offset ?? [0, 0];
+  return [scale[0] ?? 1, scale[1] ?? 1, offset[0] ?? 0, offset[1] ?? 0];
+}
+
+function texWrap(material: FxMaterial, slot: string): [number, number] {
+  const wrap = material.wrap?.[slot];
+  if (Array.isArray(wrap)) return [wrap[0] ?? 0, wrap[1] ?? 0];
+  return [0, 0];
+}
+
+function buildSpec(bundle: StoryFxBundle, material: FxMaterial): FxSpec {
+  const shader = materialShader(material);
+  const floats = material.floats ?? {};
+  const ramFamily = isRamFamily(material);
+  const additive = isAdditiveMaterial(material);
+  const baseColor = materialColorFor(material, !ramFamily);
+  const fileOf = (slot: string): string | null => material.textures?.[slot]?.file ?? null;
+  const imageOf = (slot: string): HTMLImageElement | null => {
+    const file = fileOf(slot);
+    return file ? bundle.images.get(file) ?? null : null;
+  };
+  const mainImage = imageOf('_MainTex');
+  const dissImage = imageOf('_DissolveTex');
+  const distImage = imageOf('_DisturbTex');
+  const auxImage = imageOf('_RamTex');
+  const hasDiss = Boolean(dissImage);
+  const hasDist = Boolean(distImage);
+  const hasRamp = /ram\//.test(shader) && Boolean(auxImage);
+  const num = (key: string, fallback = 0): number => {
+    const value = floats[key];
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  };
+  const mainSpeed: [number, number] = [num('_MainUSpeed'), num('_MainVSpeed')];
+  const dissSpeed: [number, number] = [num('_DissolveUSpeed'), num('_DissolveVSpeed')];
+  const distSpeed: [number, number] = [num('_DisturbUSpeed'), num('_DisturbVSpeed')];
+  return {
+    ramFamily,
+    additive,
+    opacity: num('_Opacity', 1),
+    amount: num('_Amount', 0),
+    border: Math.max(0.0001, num('_BorderWidth', 1)),
+    baseColor,
+    mainImage,
+    dissImage,
+    distImage,
+    auxImage,
+    mainST: texST(material, '_MainTex'),
+    dissST: texST(material, '_DissolveTex'),
+    distST: texST(material, '_DisturbTex'),
+    auxST: texST(material, '_RamTex'),
+    mainSpeed,
+    dissSpeed,
+    distSpeed,
+    mainCh: num('_MainTexChannel', 0),
+    dissCh: num('_DissolvTexChannel', num('_DissolveTexChannel', 0)),
+    distCh: num('_DisturbTexChannel', 0),
+    auxCh: 0,
+    intensity: [num('_IntensityU'), num('_IntensityV')],
+    infMain: num('_DisturbInfluenceMainUV', 1),
+    infDiss: num('_DisturbInfluenceDissolveUV', 0),
+    hasDist,
+    hasDiss,
+    hasRamp,
+    mainWrap: texWrap(material, '_MainTex'),
+    dissWrap: texWrap(material, '_DissolveTex'),
+    distWrap: texWrap(material, '_DisturbTex'),
+    auxWrap: texWrap(material, '_RamTex'),
+  };
+}
+
+// -- время жизни --------------------------------------------------------------
+
+function rootEffectDuration(bundle: StoryFxBundle): number {
+  const root = bundle.index.prefabs?.[0];
+  for (const component of root?.components ?? []) {
+    const value = (component.fields as Record<string, unknown> | undefined)?._effectDuration;
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 60) {
+      return value;
+    }
+  }
+  return 0;
+}
+
+function systemEmissionWindow(system: RuntimeSystem): { window: number; emits: boolean } {
+  const duration = Math.max(0.1, system.system.duration || 0.1);
+  const rateMax = estimateMaxCurve(system.system.rate, system.rate);
+  const rateOn = system.rate > 0.01 || system.rateDistance > 0.01 || rateMax > 0.01;
+  let burstOn = false;
+  let lastBurst = 0;
+  for (const burst of system.system.bursts ?? []) {
+    if (estimateMaxCurve(burst.count, 1) <= 0.01) continue;
+    const t0 = Math.max(0, burst.time || 0);
+    if (t0 >= duration) continue;
+    const cycles = Math.max(1, Math.floor(burst.cycles || 1));
+    const interval = Math.max(0, burst.interval || 0);
+    const lastT = Math.min(duration - 1e-3, t0 + (cycles - 1) * interval);
+    lastBurst = Math.max(lastBurst, lastT);
+    burstOn = true;
+  }
+  if (!rateOn && !burstOn) return { window: 0, emits: false };
+  const window = Math.max(rateOn ? duration : 0, burstOn ? lastBurst : 0);
+  return { window, emits: true };
+}
+
+function configureLifetime(
+  bundle: StoryFxBundle,
+  systems: RuntimeSystem[],
+  quads: RuntimeQuad[],
+  bgSlot: boolean
+): number | null {
+  const rootDur = rootEffectDuration(bundle);
+  let end = 0;
+  let anyLoopingEmit = false;
+  let anyNonLoopingEmit = false;
+  for (const system of systems) {
+    const { window, emits } = systemEmissionWindow(system);
+    const lifeMax = Math.min(8, Math.max(0.05, estimateMaxCurve(system.system.life, 1)));
+    if (!emits) {
+      system.emitStopAt = system.delay;
+      continue;
+    }
+    if (system.system.loop) {
+      if (bgSlot) {
+        anyLoopingEmit = true;
+        system.emitStopAt = Infinity;
+        continue;
+      }
+      const loopWindow = rootDur > 0 ? Math.min(rootDur, Math.max(window, 2.5), 5) : Math.min(window, 5);
+      system.emitStopAt = system.delay + loopWindow;
+      end = Math.max(end, system.emitStopAt + Math.min(lifeMax, 1.2));
+    } else {
+      anyNonLoopingEmit = true;
+      system.emitStopAt = system.delay + window;
+      const trailLife = system.trail ? Math.min(4, system.trail.lifetime) : 0;
+      end = Math.max(end, system.emitStopAt + lifeMax + trailLife * 0.5);
+    }
+  }
+  if (bgSlot) {
+    if (anyLoopingEmit || !anyNonLoopingEmit) return null;
+    if (end <= 0) end = rootDur > 0 ? rootDur : 1.5;
+    return Math.min(12, Math.max(1.2, end + 0.15));
+  }
+  for (const quad of quads) {
+    const rawQLife =
+      quad.amountKeys || quad.alphaKeys
+        ? quad.stop > 0
+          ? quad.stop
+          : 1.5
+        : quad.stop > 0
+          ? Math.min(quad.stop, 6)
+          : rootDur > 0
+            ? rootDur
+            : 1.2;
+    const qLife = rootDur > 0 ? Math.min(rawQLife, rootDur) : Math.min(rawQLife, 12);
+    end = Math.max(end, qLife);
+  }
+  if (end <= 0) end = rootDur > 0 ? rootDur : 1.2;
+  return Math.min(12, Math.max(1.0, end + 0.15));
+}
+
+// -- компиляция ---------------------------------------------------------------
+
 function compileQuads(bundle: StoryFxBundle): RuntimeQuad[] {
   const prefabs = bundle.index.prefabs ?? [];
   const transforms = buildTransforms(prefabs);
   const activity = buildActivity(prefabs, Boolean(bundle.index.loop));
+  const curves = collectClipCurves(bundle);
+  const meshes = bundle.index.meshes ?? {};
   const quads: RuntimeQuad[] = [];
-  const meshLibrary = bundle.index.meshes ?? {};
 
-  interface QuadSource {
-    transform: Transform;
-    material: FxMaterial;
-    image: HTMLImageElement;
-    pathKey: number;
-    meshName: string | null;
-  }
-
-  const sources: QuadSource[] = [];
   for (const node of walkNodes(prefabs)) {
     if (activity.get(node.path) === false) continue;
     const transform = transforms.get(node.path);
     if (!transform) continue;
-    const meshName = (node.components ?? []).find(
-      (component) => component.type === 'MeshFilter'
-    )?.mesh ?? null;
+    const meshName = (node.components ?? []).find((component) => component.type === 'MeshFilter')
+      ?.mesh;
+    const mesh: FxMesh | null = meshName ? meshes[meshName] ?? null : null;
+    const renderer = (node.components ?? []).find((component) => component.type === 'MeshRenderer');
+    if (!renderer || renderer.enabled === false) continue;
+    if (!mesh || !mesh.v?.length || !mesh.uv?.length || !mesh.idx?.length) continue;
     const relative = node.path.split('/').slice(1).join('/');
     const pathKey = crc32(relative);
+    const alphaKeys = curves.alpha.get(pathKey) ?? null;
+    const amountKeys = curves.amount.get(pathKey) ?? null;
 
-    for (const component of node.components ?? []) {
-      if (component.type !== 'MeshRenderer') continue;
-      for (const material of component.materials ?? []) {
-        const file = material?.textures?._MainTex?.file;
-        if (!file) continue;
-        const image = bundle.images.get(file);
-        if (!image) continue;
-        sources.push({ transform, material, image, pathKey, meshName });
-      }
-    }
-  }
-
-  // Свой клип эффекта и только его кривые `_Amount` (не из чужих клипов
-  // библиотеки и не `_Opacity`). При совпадении пути берём кривую с меньшим
-  // `index` — это первая материальная дорожка узла.
-  const animation = selectAnimation(bundle);
-  const amountCurves = new Map<number, { index: number; keys: Array<[number, number]> }>();
-  const mainAlphaCurves = new Map<number, { index: number; keys: Array<[number, number]> }>();
-  const tintAlphaCurves = new Map<number, { index: number; keys: Array<[number, number]> }>();
-  let clipStop = 0;
-  if (animation) {
-    clipStop = Math.max(0, animation.stop || 0);
-    for (const curve of animation.curves) {
-      if (!curve.keys?.length) continue;
-      const target =
-        curve.attribute === AMOUNT_ATTRIBUTE
-          ? amountCurves
-          : curve.attribute === MAIN_COLOR_ALPHA_ATTRIBUTE
-            ? mainAlphaCurves
-            : curve.attribute === TINT_COLOR_ALPHA_ATTRIBUTE
-              ? tintAlphaCurves
-              : null;
-      if (!target) continue;
-      const current = target.get(curve.path);
-      if (!current || curve.index < current.index) {
-        target.set(curve.path, { index: curve.index, keys: curve.keys });
-      }
-    }
-  }
-
-  for (const { transform, material, image, pathKey, meshName } of sources) {
-    // Кривая растворения и кривая альфы именно этого узла (если клип их содержит).
-    const amountKeys = amountCurves.get(pathKey)?.keys ?? null;
-    const opacityKeys =
-      mainAlphaCurves.get(pathKey)?.keys ?? tintAlphaCurves.get(pathKey)?.keys ?? null;
-    const floats = material?.floats;
-
-    // Тинт и прозрачность квада живут в `_MainColor` (`_Color` почти
-    // всегда белый): у `avg_sunshine_01` это тёплый `[.53,.50,.44]` с
-    // альфой 0.116, без него луч заливал кадр белым.
-    const colors = material?.colors ?? {};
-    const color = (colors._MainColor ?? colors._Color ?? [1, 1, 1, 1]) as number[];
-    const baseColor: [number, number, number] = [
-      color[0] ?? 1,
-      color[1] ?? 1,
-      color[2] ?? 1,
-    ];
-
-    // Маску печём по наименьшему (максимально открытому) `_Amount` из кривой:
-    // тогда в спрайте сохраняется полная форма слоя, а по кадрам его прячет
-    // альфа-фактор ниже. Запекание по стартовому `_Amount` (например 0.685 у
-    // маски `black_02`) навсегда вырезало ту часть узора, что должна была
-    // проступать при анимации.
-    const baseMask = dissolveMaskForMaterial(bundle, material);
-    let bakeAmount = baseMask?.amount ?? 0;
-    if (amountKeys && baseMask) {
-      bakeAmount = Math.max(0, Math.min(...amountKeys.map((key) => key[1])));
-    }
-    let dissolve = baseMask ? { ...baseMask, amount: bakeAmount } : null;
-    const dstBlend = floats?._DstBlend;
-    const additive = dstBlend === 0 || dstBlend === 1;
-
-    const makeSprite = (
-      tex: HTMLImageElement | HTMLCanvasElement,
-      amount: number,
-      useMask: boolean
-    ) =>
-      meshName
-        ? bakeMeshSprite(
-            meshLibrary[meshName] ?? { v: [], uv: [], idx: [] },
-            tex,
-            [transform.scale[0], transform.scale[1]],
-            `${meshName}|${material?.name ?? ''}|${textureId(tex)}|${amount}|${
-              useMask ? textureId(baseMask!.image) : ''
-            }|${baseColor.join(',')}|${transform.scale[0]},${transform.scale[1]}`
-          )
-        : null;
-
-    let prepared = prepareTexture(image, baseColor, dissolve);
-    let sprite = makeSprite(prepared, bakeAmount, Boolean(dissolve));
-    let stats = textureStats(sprite?.canvas ?? prepared);
-
-    // Если у префаба нет клипа растворения узла, а статичный `_Amount` сохранён
-    // на стадии почти полного растворения (`slash` `a1` с `_Amount = 0.926`),
-    // запечённая текстура пуста. Показываем квад без этой маски.
-    if (dissolve && !amountKeys && stats.alpha < 0.025) {
-      dissolve = null;
-      bakeAmount = 0;
-      prepared = prepareTexture(image, baseColor, null);
-      sprite = makeSprite(prepared, bakeAmount, false);
-      stats = textureStats(sprite?.canvas ?? prepared);
-    }
-
-    // Растворённый слой или сплошная заливка кадра — не рисуем.
-    if (stats.alpha < 0.02) continue;
-    // Маска растворения сама задаёт силуэт: эвристики «лист на весь кадр»
-    // к ней не применимы, иначе `avg_062_black_02` снова отбрасывался бы.
-    if (!dissolve) {
-      if (
-        !sprite &&
-        !additive &&
-        stats.alpha > 0.9 &&
-        (stats.luminance < 0.12 || stats.luminance > 0.94)
-      ) {
-        continue;
-      }
-      // Непрозрачные края — «лист» на весь кадр (снег, дым): в игре он
-      // маскируется другими слоями, статично даёт видимый прямоугольник.
-      // У аддитивных материалов чёрный край ничего не накрывает.
-      if (!sprite && !additive && stats.edge > 0.15) continue;
-    }
-
-    const axis = qrot(transform.rot, [1, 0, 0]);
-    const rotation = Math.atan2(axis[1], axis[0]);
-
-    // Скролл `_MainUSpeed/_MainVSpeed`: в игре лучи, дым и блики камеры
-    // едут по UV. Маску растворения не двигаем — если она своя, текстура
-    // остаётся статичной, иначе застывшая виньетка уехала бы с кадра.
-    const dissolveFile = material?.textures?._DissolveTex?.file;
-    const scrollable = !dissolveFile || dissolveFile === material?.textures?._MainTex?.file;
-    const scroll: [number, number] = scrollable
-      ? [
-          typeof floats?._MainUSpeed === 'number' ? floats._MainUSpeed : 0,
-          typeof floats?._MainVSpeed === 'number' ? floats._MainVSpeed : 0,
-        ]
-      : [0, 0];
-
-    quads.push({
-      texture: sprite?.canvas ?? prepared,
-      x: transform.pos[0],
-      y: transform.pos[1],
-      width: sprite?.width ?? (Math.abs(transform.scale[0]) || 1),
-      height: sprite?.height ?? (Math.abs(transform.scale[1]) || 1),
-      rotation,
-      alpha: clamp(color[3] ?? 1, 0, 1),
-      blend: additive ? 'add' : 'alpha',
-      amountKeys: dissolve ? amountKeys : null,
-      amountBase: bakeAmount,
-      opacityKeys,
-      stop: clipStop,
-      // Запечённый спрайт статичен: UV внутри него уже не подвинуть.
-      scroll: sprite ? [0, 0] : scroll,
-      offset: sprite?.offset ?? [0, 0],
+    // Мировые вершины меша в системе координат сцены (px, Y вверх).
+    const world: Array<[number, number]> = mesh.v.map((v) => {
+      const local: Vec3 = [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0];
+      const scaled: Vec3 = [
+        local[0] * transform.scale[0],
+        local[1] * transform.scale[1],
+        local[2] * transform.scale[2],
+      ];
+      const r = qrot(transform.rot, scaled);
+      return [transform.pos[0] + r[0], transform.pos[1] + r[1]];
     });
-  }
 
+    for (const material of renderer.materials ?? []) {
+      if (!material) continue;
+      const spec = buildSpec(bundle, material);
+      if (!spec.mainImage && !spec.ramFamily) continue;
+      // Треугольники с UV и вершинным цветом (у мешей AVG цвет несёт маску альфы).
+      const expanded: number[] = [];
+      const idx = mesh.idx;
+      for (let i = 0; i + 2 < idx.length; i += 3) {
+        for (let k = 0; k < 3; k += 1) {
+          const vi = idx[i + k];
+          const pos = world[vi];
+          if (!pos) continue;
+          const uv = mesh.uv[vi] ?? [0, 0];
+          const col = mesh.col?.[vi] ?? [1, 1, 1, 1];
+          expanded.push(pos[0], pos[1], uv[0] ?? 0, uv[1] ?? 0, col[0], col[1], col[2], col[3]);
+        }
+      }
+      if (expanded.length < 24) continue;
+      quads.push({
+        vertices: new Float32Array(expanded),
+        vertexCount: expanded.length / 8,
+        blend: spec.additive ? 'add' : 'alpha',
+        spec,
+        alphaKeys,
+        amountKeys,
+        stop: curves.stop,
+      });
+    }
+  }
   return quads;
 }
 
 function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
-  const transforms = buildTransforms(bundle.index.prefabs ?? []);
-  const localScales = buildLocalScales(bundle.index.prefabs ?? []);
-  const activity = buildActivity(bundle.index.prefabs ?? [], Boolean(bundle.index.loop));
+  const prefabs = bundle.index.prefabs ?? [];
+  const transforms = buildTransforms(prefabs);
+  const activity = buildActivity(prefabs, Boolean(bundle.index.loop));
+  const curves = collectClipCurves(bundle);
+  // Клип снятия (`*_end`, `*_end_animation`) не применяется к частицам на старте:
+  // иначе они сразу начинают с финальной альфы (обычно 0) и эффект пуст.
+  const systemAlphaCurves = curves.fadeOut ? new Map<number, Array<[number, number]>>() : curves.alpha;
   const systems: RuntimeSystem[] = [];
 
   for (const system of bundle.index.systems ?? []) {
     const renderer = system.renderer;
-    // Выключенный узел не рисуется: у части префабов системы остаются в
-    // дереве, но `m_IsActive = false`.
     if (activity.get(system.node) === false) continue;
-    // `mode = 5` (None) — невидимые системы-эмиттеры, которые в игре
-    // кормят trails/суб-эмиттеры. Рисовать их квадами нельзя.
     if (renderer?.mode === 5) continue;
     const textureName = renderer?.texture ?? null;
-    const source = textureName ? bundle.images.get(textureName) ?? null : null;
-    // Default-Particle — заглушка материала, а не картинка эффекта.
-    if (!source || !textureName || /default-particle/i.test(textureName)) continue;
+    if (!textureName || /default-particle/i.test(textureName)) continue;
+    const source = bundle.images.get(textureName) ?? null;
 
-    // Базовую текстуру частицы держим белой: цвет (`startColor × tint ×
-    // colorOverLife`) накладывается при отрисовке, иначе RGB градиента
-    // терялся и пламя не переходило из жёлтого в красный.
-    const mask = dissolveMask(bundle, renderer?.materials);
-    let texture: HTMLImageElement | HTMLCanvasElement = prepareTexture(
-      source,
-      [1, 1, 1],
-      mask
-    );
-    if (mask) {
-      // Часть префабов сохранена с `_Amount` на стадии уже растворённого
-      // материала (у `$e_lightup` `_Amount = 1`, у TV-шума выжигается до 1%
-      // альфы). Статичное запекание такой маски делает частицы невидимыми
-      // навсегда: оставляем маску только если она сохраняет силуэт (виньетки).
-      const bakedAlpha = textureStats(texture).alpha;
-      const sourceAlpha = textureStats(source).alpha;
-      if (bakedAlpha < 0.025 || bakedAlpha < sourceAlpha * 0.12) {
-        texture = prepareTexture(source, [1, 1, 1], null);
+    let material: FxMaterial | null = null;
+    for (const name of renderer?.materials ?? []) {
+      const found = bundle.index.materials?.[name];
+      if (found) {
+        material = found;
+        break;
       }
+    }
+    if (!material || !source) continue;
+    const spec = buildSpec(bundle, material);
+    // У композитных шейдеров (Disturb/Ram/Dissolve) `_MainTex` может
+    // отсутствовать — тогда шейдер берёт белую текстуру по умолчанию.
+    // Подменять её `_DissolveTex`/`_DisturbTex` из renderer.texture нельзя:
+    // тёмная маска растворения превращала частицы в чёрные квадраты.
+    if (!spec.ramFamily) {
+      if (!spec.mainImage) spec.mainImage = source;
+      if (!spec.mainImage) continue;
     }
 
     const transform = transforms.get(system.node) ?? {
@@ -1470,66 +996,55 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
       rot: [0, 0, 0, 1],
       scale: [1, 1, 1] as Vec3,
     };
-    const hint = textureHint(bundle, textureName ?? '');
+    const hint = textureHint(bundle, textureName);
     const speed = spawnValue(system.startSpeed, 0);
-    const { direction, spread } = resolveDirection(
-      transform,
-      system.shape?.angle ?? 0,
-      hint,
-      speed
-    );
-    const tint = renderer?.tint ?? [1, 1, 1, 1];
-    const rate = Math.max(
-      0,
-      sampleCurve(system.rate, 0, spawnValue(system.rate, 0))
-    );
-    // У снега/слэшей `rateOverTime` = 0, а весь поток задан `rateOverDistance`.
-    // Анимации эмиттера в выгрузке нет, поэтому считаем его как поток во
-    // времени: иначе такие эффекты молчат.
+    const { direction, spread } = resolveDirection(transform, system.shape?.angle ?? 0, hint, speed);
+    const rate = Math.max(0, sampleCurve(system.rate, 0, spawnValue(system.rate, 0)));
     const rateDistance = Math.max(
       0,
       sampleCurve(system.rateOverDistance, 0, spawnValue(system.rateOverDistance, 0))
     );
-    // В режиме Mesh `startSize` — множитель вершин меша, а не размер в
-    // юнитах. У маски `avg_062_black_01` меш — единичный квад, у дыма
-    // `avg_071_smock_01` — вытянутая плоскость: без размаха частицы
-    // выходили квадратами неверного размера.
+
+    // `scalingMode`: 0 Hierarchy — размер × масштаб трансформа; 1 Local — ×100.
+    // Наклонённый эмиттер (alignScale) компенсируется проекцией осей поворота.
+    // Проекция локальных осей эмиттера на плоскость экрана: у наклонённого
+    // в 3D эмиттера (снег `avg_079_ice`, осколки `glass`) квадрат частицы
+    // виден сплюснутым. В Local-режиме (`scalingMode = 1`) размер — это
+    // `startSize × 100 × scale`, умноженный на проекцию; в Hierarchy размер
+    // уже задан мировым масштабом узла (как в выгрузке PRTS).
+    const mat = qmat(transform.rot);
+    const projX = Math.max(0.05, Math.hypot(mat[0], mat[3]));
+    const projY = Math.max(0.05, Math.hypot(mat[1], mat[4]));
+    const localScale = system.scalingMode === 1;
+    const unitScale = localScale ? UNIT : 1;
+    const sizeScaleX = localScale
+      ? (Math.abs(transform.scale[0]) || 1) * unitScale * projX
+      : ((Math.abs(transform.scale[0]) || 1) * unitScale) / projX;
+    const sizeScaleY = localScale
+      ? (Math.abs(transform.scale[1]) || 1) * unitScale * projY
+      : ((Math.abs(transform.scale[1]) || 1) * unitScale) / projY;
+
     const span = renderer?.mode === 4 ? renderer?.meshSize : null;
     const meshX = span && span[0] > 0 ? span[0] : 1;
     const meshY = span && span[1] > 0 ? span[1] : meshX;
-    // `ParticleSystemScalingMode.Local` умножает размер на масштаб самого
-    // эмиттера. Маска `avg_062_black_01` увеличена на 1.17/0.85 и без этого
-    // не закрывала экран — по краям оставались полосы фона. Иерархический
-    // режим (0) не применяем: у AVG-контейнеров масштаб в сотни раз больше
-    // экрана, и размеры выходят в миллионы пикселей.
-    const local = localScales.get(system.node) ?? ([1, 1, 1] as Vec3);
-    const useLocal = system.scalingMode === 1;
-    const sizeScaleX = useLocal ? Math.abs(local[0]) || 1 : 1;
-    const sizeScaleY = useLocal ? Math.abs(local[1]) || 1 : 1;
 
-    // `_Opacity` материала гасит частицу целиком (у части эффектов 0.5).
-    const materialOpacity = (renderer?.materials ?? []).reduce((value, name) => {
-      const opacity = bundle.index.materials?.[name]?.floats?._Opacity;
-      return typeof opacity === 'number' && opacity >= 0 && opacity < value ? opacity : value;
-    }, 1);
-
-    // Скролл текстуры: дым и вода в игре «ползут», а не стоят на месте.
-    let scrollX = 0;
-    let scrollY = 0;
-    for (const name of renderer?.materials ?? []) {
-      const floats = bundle.index.materials?.[name]?.floats;
-      const u = floats?._MainUSpeed;
-      const v = floats?._MainVSpeed;
-      if (typeof u === 'number' && Math.abs(u) > 0.0001) scrollX = u;
-      if (typeof v === 'number' && Math.abs(v) > 0.0001) scrollY = v;
-      if (scrollX || scrollY) break;
-    }
+    const relative = system.node.split('/').slice(1).join('/');
+    const pathKey = crc32(relative);
+    const alphaKeys = systemAlphaCurves.get(pathKey) ?? null;
+    const amountKeys = curves.amount.get(pathKey) ?? null;
+    // У цикличного префаба кривая, гаснущая в ноль (например, `avg_072_speech`),
+    // — повторяющийся цикл: без `%` эффект пропадал бы после первого прохода.
+    const alphaLoop =
+      alphaKeys && bundle.index.loop && curves.stop > 0 && alphaKeys[alphaKeys.length - 1][1] < 0.01
+        ? curves.stop
+        : 0;
 
     const trailModule = system.trail;
     const trail = trailModule
       ? {
           lifetime: Math.max(0.05, sampleCurve(trailModule.lifetime, 0, 0.5)),
           minDistance: Math.max(1, (trailModule.minVertexDistance || 0.1) * UNIT),
+          ratio: clamp(trailModule.ratio ?? 1, 0, 1),
           width: trailModule.widthOverTrail,
           color: trailModule.colorOverTrail,
         }
@@ -1538,42 +1053,40 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
     systems.push({
       system,
       transform,
-      texture,
-      blend: renderer?.blend === 'alpha' ? 'alpha' : 'add',
+      blend: spec.additive ? 'add' : 'alpha',
+      spec,
+      alphaKeys,
+      alphaLoop,
+      amountKeys,
+      stop: curves.stop,
       direction,
       spread,
-      rate: Number.isFinite(rate) ? rate : 0,
-      rateDistance: Number.isFinite(rateDistance) ? rateDistance : 0,
+      rate,
+      rateDistance,
       accumulator: 0,
       elapsed: 0,
       particles: [],
       max: Math.min(system.max || 600, 600),
-      tintAlpha: clamp((tint[3] ?? 1) * materialOpacity, 0, 1),
-      tint: [
-        clamp(tint[0] ?? 1, 0, 1),
-        clamp(tint[1] ?? 1, 0, 1),
-        clamp(tint[2] ?? 1, 0, 1),
-      ],
       burstFired: [],
       cycle: 0,
       meshX,
       meshY,
+      sizeScaleX,
+      sizeScaleY,
       stretch:
         renderer?.mode === 1 && Number.isFinite(renderer?.lengthScale)
           ? Math.abs(renderer?.lengthScale ?? 0)
           : 0,
-      sizeScaleX,
-      sizeScaleY,
       delay: Math.max(0, sampleCurve(system.delay, 0, 0)),
-      scroll: [scrollX, scrollY],
-      emitStopAt: Infinity,
-      pattern: null,
-      trail,
       subEmitters: [],
+      trail,
+      emitStopAt: Infinity,
+      vertexData: new Float32Array(0),
+      trailData: new Float32Array(0),
     });
   }
 
-  // Второй проход: суб-эмиттеры ссылаются на системы по PathID.
+  // Суб-эмиттеры ссылаются на системы по PathID.
   const byId = new Map<number, RuntimeSystem>();
   for (const runtime of systems) {
     const id = runtime.system.id ?? 0;
@@ -1581,7 +1094,6 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
   }
   for (const runtime of systems) {
     for (const emitter of runtime.system.subEmitters ?? []) {
-      // 0 — Birth; столкновения и смерть в статичной сцене не воспроизвести.
       if (emitter.type !== 0) continue;
       const target = byId.get(emitter.emitter);
       if (!target || target === runtime) continue;
@@ -1591,60 +1103,38 @@ function compileSystems(bundle: StoryFxBundle): RuntimeSystem[] {
       });
     }
   }
-
   return systems;
 }
 
 function spawnParticle(runtime: RuntimeSystem, age = 0): Particle | null {
   const { system, transform } = runtime;
-  const life = Math.max(0.2, spawnValue(system.life, 1));
+  const life = Math.max(0.05, spawnValue(system.life, 1));
   if (age >= life) return null;
-
+  const mix = Math.random();
   const speed = Math.max(0, spawnValue(system.startSpeed, 0)) * UNIT;
-  // Размер — в юнитах префаба (1 юнит = 100 px); у mesh-частиц он ещё
-  // умножается на размах меша. `startSizeY` задан у вытянутых частиц
-  // (искры, слэши): рисовать их квадратом — заметная ошибка.
-  // Масштаб узлов префаба здесь намеренно не применяется: у AVG-эффектов
-  // контейнеры (`scale`, `ab`, `cross_star_01`) увеличены в сотни раз под
-  // меши, и умножение размера частицы на такой масштаб даёт миллионы
-  // пикселей. Размер задан в `startSize` уже в мировых юнитах камеры.
-  const size = Math.max(0.01, spawnValue(system.startSize, 1));
-  const sizeY = system.startSizeY
-    ? Math.max(0.01, spawnValue(system.startSizeY, 1))
-    : size;
-  let baseX = Math.max(0.1, size * UNIT) * runtime.meshX * runtime.sizeScaleX;
-  let baseY = Math.max(0.1, sizeY * UNIT) * runtime.meshY * runtime.sizeScaleY;
-  const start = sampleGradient(system.startColor, 0);
+  const rawSize = Math.max(0.01, spawnValue(system.startSize, 1));
+  const rawSizeY = system.startSizeY ? Math.max(0.01, spawnValue(system.startSizeY, 1)) : rawSize;
+  let baseX = Math.max(0.1, rawSize * runtime.sizeScaleX) * runtime.meshX;
+  let baseY = Math.max(0.1, rawSizeY * runtime.sizeScaleY) * runtime.meshY;
+  const start = sampleGradient(system.startColor, 0, mix);
 
-  // Spread разыгрывается на каждую частицу: раньше угол брался один раз на
-  // систему, и все частицы конуса летели одним лучом.
   const baseDirection =
     runtime.spread > 0
       ? rotated(runtime.direction, random(-runtime.spread, runtime.spread))
       : runtime.direction;
   const vx = baseDirection[0] * speed;
   const vy = baseDirection[1] * speed;
-  // Stretched Billboard: ширина — `startSize`, длина — скорость × lengthScale.
-  // Без растяжения искры и слэши выглядят квадратами вместо полос.
   let rotation = spawnValue(system.startRotation, 0);
   if (runtime.stretch > 0) {
-    // Unity's stretched billboard: длина полосы — это размер частицы,
-    // умноженный на `lengthScale`, а не скорость. На скорости формула давала
-    // искре 10 px полосу в 1500 px (пламя до середины кадра), а дождю и
-    // спидлайнам — десятки тысяч пикселей. Сверху ограничиваем 2/3 кадра:
-    // этого хватает длинным слэшам и speedline, но не даёт уйти в бесконечность.
     const length = Math.min(runtime.stretch * baseY, 480);
     if (length > baseY) {
       baseY = length;
-      // Квад растягивается по локальной оси Y — разворачиваем её по скорости.
       rotation = Math.atan2(vy, vx) - Math.PI / 2;
     }
   }
   const offset = shapeOffset(system, transform);
-
   const uv = system.uv;
-  const uvRow =
-    uv && uv.rowMode === 1 ? Math.floor(Math.random() * Math.max(1, uv.tilesY)) : 0;
+  const uvRow = uv && uv.rowMode === 1 ? Math.floor(Math.random() * Math.max(1, uv.tilesY)) : 0;
 
   return {
     x: transform.pos[0] + offset[0],
@@ -1656,35 +1146,851 @@ function spawnParticle(runtime: RuntimeSystem, age = 0): Particle | null {
     sizeX: baseX,
     sizeY: baseY,
     rotation,
-    // `rotationOverLife` — угловая скорость (рад/с), а не абсолютный угол:
-    // значение берём на спавне и интегрируем по времени.
     omega: spawnValue(system.rotationOverLife, 0),
-    alpha: clamp(start[3] * runtime.tintAlpha, 0, 1),
-    r: clamp(start[0] * runtime.tint[0], 0, 1),
-    g: clamp(start[1] * runtime.tint[1], 0, 1),
-    b: clamp(start[2] * runtime.tint[2], 0, 1),
+    alpha: clamp(start[3], 0, 1),
+    r: clamp(start[0], 0, 1),
+    g: clamp(start[1], 0, 1),
+    b: clamp(start[2], 0, 1),
     uvRow,
     history: [],
+    mix,
+    hasTrail: runtime.trail ? Math.random() < runtime.trail.ratio : false,
   };
 }
 
-/** Планировщик подготовки: тяжёлые `getImageData` не должны давать hitch. */
-function scheduleIdle(callback: () => void): () => void {
-  const request = (
-    window as unknown as {
-      requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
-    }
-  ).requestIdleCallback;
-  if (typeof request === 'function') {
-    const id = request(callback, { timeout: 250 });
-    return () => {
-      (
-        window as unknown as { cancelIdleCallback?: (handle: number) => void }
-      ).cancelIdleCallback?.(id);
-    };
+// -- WebGL --------------------------------------------------------------------
+
+const VERT_PLAIN = `
+attribute vec2 aPos;
+attribute vec2 aUV;
+attribute vec4 aColor;
+uniform vec2 uProj;
+uniform vec2 uOffset;
+uniform vec4 uST;
+uniform vec2 uOff;
+varying vec2 vUV;
+varying vec4 vColor;
+void main() {
+  gl_Position = vec4(aPos.x * uProj.x + uOffset.x, aPos.y * uProj.y + uOffset.y, 0.0, 1.0);
+  vUV = aUV * uST.xy + uST.zw + uOff;
+  vColor = aColor;
+}
+`;
+
+const FRAG_PLAIN = `
+precision mediump float;
+varying vec2 vUV;
+varying vec4 vColor;
+uniform sampler2D uMain;
+uniform vec4 uColor;
+uniform float uMainCh;
+uniform float uAdditive;
+vec4 pick4(vec4 t, float ch) {
+  if (ch < 0.5) return t;
+  if (ch < 1.5) return vec4(t.r);
+  if (ch < 2.5) return vec4(t.g);
+  if (ch < 3.5) return vec4(t.b);
+  return vec4(t.a);
+}
+void main() {
+  vec4 t = texture2D(uMain, vec2(vUV.x, 1.0 - vUV.y));
+  vec4 c = pick4(t, uMainCh) * uColor * vColor;
+  float a = clamp(c.a, 0.0, 1.0);
+  vec3 rgb = clamp(c.rgb, 0.0, 1.0) * a;
+  if (uAdditive > 0.5) {
+    gl_FragColor = vec4(rgb, max(rgb.r, max(rgb.g, rgb.b)));
+  } else {
+    gl_FragColor = vec4(rgb, a);
   }
-  const id = window.setTimeout(callback, 16);
-  return () => window.clearTimeout(id);
+}
+`;
+
+const VERT_COMPOSITE = `
+attribute vec2 aPos;
+attribute vec2 aUV;
+attribute vec4 aColor;
+uniform vec2 uProj;
+uniform vec2 uOffset;
+uniform vec4 uMainST;
+uniform vec4 uDissST;
+uniform vec4 uDistST;
+uniform vec4 uAuxST;
+uniform vec2 uMainOff;
+uniform vec2 uDissOff;
+uniform vec2 uDistOff;
+varying vec2 vMain;
+varying vec2 vDiss;
+varying vec2 vDist;
+varying vec2 vAux;
+varying vec4 vColor;
+void main() {
+  gl_Position = vec4(aPos.x * uProj.x + uOffset.x, aPos.y * uProj.y + uOffset.y, 0.0, 1.0);
+  vMain = aUV * uMainST.xy + uMainST.zw + uMainOff;
+  vDiss = aUV * uDissST.xy + uDissST.zw + uDissOff;
+  vDist = aUV * uDistST.xy + uDistST.zw + uDistOff;
+  vAux = aUV * uAuxST.xy + uAuxST.zw;
+  vColor = aColor;
+}
+`;
+
+const FRAG_COMPOSITE = `
+precision mediump float;
+varying vec2 vMain;
+varying vec2 vDiss;
+varying vec2 vDist;
+varying vec2 vAux;
+varying vec4 vColor;
+uniform sampler2D uMain;
+uniform sampler2D uDiss;
+uniform sampler2D uDist;
+uniform sampler2D uAux;
+uniform vec4 uColor;
+uniform vec4 uAB;
+uniform vec4 uInt;
+uniform vec4 uFlags1;
+uniform vec4 uFlags2;
+float scalarCh(vec4 t, float ch) {
+  if (ch >= 1.5 && ch < 2.5) return t.g;
+  if (ch >= 2.5 && ch < 3.5) return t.b;
+  if (ch >= 3.5) return t.a;
+  return t.r;
+}
+vec4 pick4(vec4 t, float ch) {
+  if (ch < 0.5) return t;
+  if (ch < 1.5) return vec4(t.r);
+  if (ch < 2.5) return vec4(t.g);
+  if (ch < 3.5) return vec4(t.b);
+  return vec4(t.a);
+}
+void main() {
+  float d = 0.0;
+  if (uFlags1.x > 0.5) {
+    d = scalarCh(texture2D(uDist, vec2(vDist.x, 1.0 - vDist.y)), uFlags2.y);
+  }
+  vec2 off = uInt.xy * d;
+  vec2 mUV = off * uInt.z + vMain;
+  vec2 dUV = off * uInt.w + vDiss;
+  vec4 mainT = pick4(texture2D(uMain, vec2(mUV.x, 1.0 - mUV.y)), uFlags1.w);
+  vec4 c = mainT * uColor * vColor;
+  if (uFlags1.z > 0.5) {
+    vec4 ramp = texture2D(uAux, vec2(vAux.x, 1.0 - vAux.y));
+    c *= pick4(ramp, uFlags2.z);
+  }
+  float mask = 1.0;
+  if (uFlags1.y > 0.5) {
+    float dv = scalarCh(texture2D(uDiss, vec2(dUV.x, 1.0 - dUV.y)), uFlags2.x);
+    float amount = uAB.x;
+    float border = max(uAB.y, 0.0001);
+    float sw = amount < 0.5 ? 1.0 : 0.0;
+    mask = clamp((border * sw + dv - amount) / border, 0.0, 1.0);
+  }
+  c.rgb *= 2.0;
+  float a = clamp(mask * c.a * uAB.z, 0.0, 1.0);
+  vec3 rgb = clamp(c.rgb, 0.0, 1.0) * a;
+  if (uFlags2.w > 0.5) {
+    gl_FragColor = vec4(rgb, max(rgb.r, max(rgb.g, rgb.b)));
+  } else {
+    gl_FragColor = vec4(rgb, a);
+  }
+}
+`;
+
+interface GlProgram {
+  program: WebGLProgram;
+  attribs: { pos: number; uv: number; color: number };
+  uniforms: Record<string, WebGLUniformLocation | null>;
+}
+
+function compileProgram(gl: WebGLRenderingContext, vert: string, frag: string): GlProgram {
+  const compile = (type: number, source: string): WebGLShader => {
+    const shader = gl.createShader(type);
+    if (!shader) throw new Error('shader create failed');
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      throw new Error(`shader compile failed: ${log}`);
+    }
+    return shader;
+  };
+  const vs = compile(gl.VERTEX_SHADER, vert);
+  const fs = compile(gl.FRAGMENT_SHADER, frag);
+  const program = gl.createProgram();
+  if (!program) throw new Error('program create failed');
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(program);
+    gl.deleteProgram(program);
+    throw new Error(`program link failed: ${log}`);
+  }
+  const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number;
+  const uniforms: Record<string, WebGLUniformLocation | null> = {};
+  for (let i = 0; i < count; i += 1) {
+    const info = gl.getActiveUniform(program, i);
+    if (!info) continue;
+    uniforms[info.name] = gl.getUniformLocation(program, info.name);
+  }
+  return {
+    program,
+    attribs: {
+      pos: gl.getAttribLocation(program, 'aPos'),
+      uv: gl.getAttribLocation(program, 'aUV'),
+      color: gl.getAttribLocation(program, 'aColor'),
+    },
+    uniforms,
+  };
+}
+
+function isPowerOfTwo(value: number): boolean {
+  return value > 0 && (value & (value - 1)) === 0;
+}
+
+interface GlTexture {
+  texture: WebGLTexture;
+  width: number;
+  height: number;
+}
+
+function scrollOffset(speed: [number, number], time: number): [number, number] {
+  const u = speed[0] ? time * speed[0] : 0;
+  const v = speed[1] ? time * speed[1] : 0;
+  return [u - Math.floor(u), v - Math.floor(v)];
+}
+
+function scaledColor(
+  spec: FxSpec,
+  alphaKeys: Array<[number, number]> | null,
+  time: number,
+  opacity: number,
+  alphaLoop = 0
+): [number, number, number, number] {
+  const base = spec.baseColor;
+  const sampleTime = alphaLoop > 0 ? time % alphaLoop : time;
+  let alpha: number;
+  if (spec.ramFamily) {
+    alpha = alphaKeys ? sampleKeys(alphaKeys, sampleTime, base[3]) : base[3];
+  } else {
+    alpha = base[3] * (alphaKeys ? sampleKeys(alphaKeys, sampleTime, 1) : 1);
+  }
+  return [base[0], base[1], base[2], clamp(alpha * opacity, 0, 4)];
+}
+
+function effectiveAmount(spec: FxSpec, amountKeys: Array<[number, number]> | null, time: number): number {
+  const value = amountKeys ? sampleKeys(amountKeys, time, spec.amount) : spec.amount;
+  return Math.max(0, Math.min(4, value));
+}
+
+class FxGlRenderer {
+  readonly gl: WebGLRenderingContext;
+  private plain: GlProgram;
+  private composite: GlProgram;
+  private textures = new Map<HTMLImageElement, Map<string, GlTexture>>();
+  private white: WebGLTexture;
+  private black: WebGLTexture;
+  private dynamicBuffer: WebGLBuffer;
+  private trailBuffer: WebGLBuffer;
+  private quadBuffers = new Map<RuntimeQuad, { buffer: WebGLBuffer; count: number }>();
+  private proj: [number, number, number, number] = [0, 0, 0, 0];
+
+  constructor(canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext('webgl', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false,
+    });
+    if (!gl) throw new Error('WebGL context unavailable');
+    this.gl = gl;
+    this.plain = compileProgram(gl, VERT_PLAIN, FRAG_PLAIN);
+    this.composite = compileProgram(gl, VERT_COMPOSITE, FRAG_COMPOSITE);
+    this.dynamicBuffer = gl.createBuffer() as WebGLBuffer;
+    this.trailBuffer = gl.createBuffer() as WebGLBuffer;
+    this.white = this.makeSolid(255, 255, 255, 255);
+    this.black = this.makeSolid(0, 0, 0, 255);
+  }
+
+  beginFrame(
+    pixelWidth: number,
+    pixelHeight: number,
+    projX: number,
+    projY: number,
+    offsetX: number,
+    offsetY: number
+  ): void {
+    const gl = this.gl;
+    gl.viewport(0, 0, pixelWidth, pixelHeight);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendEquation(gl.FUNC_ADD);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    this.proj = [projX, projY, offsetX * projX, offsetY * projY];
+  }
+
+  private useProjection(prog: GlProgram): void {
+    const gl = this.gl;
+    gl.uniform2f(prog.uniforms.uProj ?? null, this.proj[0], this.proj[1]);
+    gl.uniform2f(prog.uniforms.uOffset ?? null, this.proj[2], this.proj[3]);
+  }
+
+  private makeSolid(r: number, g: number, b: number, a: number): WebGLTexture {
+    const gl = this.gl;
+    const tex = gl.createTexture() as WebGLTexture;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array([r, g, b, a])
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  private wrapMode(value: number, pot: boolean): number {
+    const gl = this.gl;
+    if (!pot) return gl.CLAMP_TO_EDGE;
+    if (value === 1) return gl.CLAMP_TO_EDGE;
+    if (value === 2) return gl.MIRRORED_REPEAT;
+    return gl.REPEAT;
+  }
+
+  textureOf(image: HTMLImageElement | null, wrap: [number, number]): GlTexture | null {
+    if (!image) return null;
+    const gl = this.gl;
+    const key = `${wrap[0]}|${wrap[1]}`;
+    let map = this.textures.get(image);
+    if (!map) {
+      map = new Map();
+      this.textures.set(image, map);
+    }
+    const cached = map.get(key);
+    if (cached) return cached;
+    const width = image.naturalWidth || image.width || 1;
+    const height = image.naturalHeight || image.height || 1;
+    const pot = isPowerOfTwo(width) && isPowerOfTwo(height);
+    const tex = gl.createTexture();
+    if (!tex) return null;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    } catch {
+      gl.deleteTexture(tex);
+      return null;
+    }
+    const wrapS = this.wrapMode(wrap[0], pot);
+    const wrapT = this.wrapMode(wrap[1], pot);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const entry = { texture: tex, width, height };
+    map.set(key, entry);
+    return entry;
+  }
+
+  private bindTexture(unit: number, image: HTMLImageElement | null, wrap: [number, number], fallback: WebGLTexture): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    const entry = this.textureOf(image, wrap);
+    gl.bindTexture(gl.TEXTURE_2D, entry ? entry.texture : fallback);
+  }
+
+  private bindAttributes(target: GlProgram): void {
+    const gl = this.gl;
+    const stride = 8 * 4;
+    gl.enableVertexAttribArray(target.attribs.pos);
+    gl.vertexAttribPointer(target.attribs.pos, 2, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(target.attribs.uv);
+    gl.vertexAttribPointer(target.attribs.uv, 2, gl.FLOAT, false, stride, 8);
+    gl.enableVertexAttribArray(target.attribs.color);
+    gl.vertexAttribPointer(target.attribs.color, 4, gl.FLOAT, false, stride, 16);
+  }
+
+  private disableAttributes(target: GlProgram): void {
+    const gl = this.gl;
+    gl.disableVertexAttribArray(target.attribs.pos);
+    gl.disableVertexAttribArray(target.attribs.uv);
+    gl.disableVertexAttribArray(target.attribs.color);
+  }
+
+  private setPlainUniforms(
+    prog: GlProgram,
+    spec: FxSpec,
+    color: [number, number, number, number],
+    additive: boolean,
+    elapsed: number,
+    useWhite = false
+  ): void {
+    const gl = this.gl;
+    gl.uniform1i(prog.uniforms.uMain ?? null, 0);
+    this.bindTexture(0, useWhite ? null : spec.mainImage, useWhite ? [0, 0] : spec.mainWrap, this.white);
+    gl.uniform4f(
+      prog.uniforms.uST ?? null,
+      useWhite ? 1 : spec.mainST[0],
+      useWhite ? 1 : spec.mainST[1],
+      useWhite ? 0 : spec.mainST[2],
+      useWhite ? 0 : spec.mainST[3]
+    );
+    const off = useWhite ? [0, 0] : scrollOffset(spec.mainSpeed, elapsed);
+    gl.uniform2f(prog.uniforms.uOff ?? null, off[0], off[1]);
+    gl.uniform4f(prog.uniforms.uColor ?? null, color[0], color[1], color[2], color[3]);
+    gl.uniform1f(prog.uniforms.uMainCh ?? null, useWhite ? 0 : spec.mainCh);
+    gl.uniform1f(prog.uniforms.uAdditive ?? null, additive ? 1 : 0);
+  }
+
+  private setCompositeUniforms(
+    prog: GlProgram,
+    spec: FxSpec,
+    color: [number, number, number, number],
+    amount: number,
+    additive: boolean,
+    elapsed: number
+  ): void {
+    const gl = this.gl;
+    gl.uniform1i(prog.uniforms.uMain ?? null, 0);
+    gl.uniform1i(prog.uniforms.uDiss ?? null, 1);
+    gl.uniform1i(prog.uniforms.uDist ?? null, 2);
+    gl.uniform1i(prog.uniforms.uAux ?? null, 3);
+    this.bindTexture(0, spec.mainImage, spec.mainWrap, this.white);
+    this.bindTexture(1, spec.dissImage, spec.dissWrap, this.white);
+    this.bindTexture(2, spec.distImage, spec.distWrap, this.black);
+    this.bindTexture(3, spec.auxImage, spec.auxWrap, this.white);
+    gl.uniform4f(prog.uniforms.uMainST ?? null, spec.mainST[0], spec.mainST[1], spec.mainST[2], spec.mainST[3]);
+    gl.uniform4f(prog.uniforms.uDissST ?? null, spec.dissST[0], spec.dissST[1], spec.dissST[2], spec.dissST[3]);
+    gl.uniform4f(prog.uniforms.uDistST ?? null, spec.distST[0], spec.distST[1], spec.distST[2], spec.distST[3]);
+    gl.uniform4f(prog.uniforms.uAuxST ?? null, spec.auxST[0], spec.auxST[1], spec.auxST[2], spec.auxST[3]);
+    const mo = scrollOffset(spec.mainSpeed, elapsed);
+    const doff = scrollOffset(spec.dissSpeed, elapsed);
+    const xo = scrollOffset(spec.distSpeed, elapsed);
+    gl.uniform2f(prog.uniforms.uMainOff ?? null, mo[0], mo[1]);
+    gl.uniform2f(prog.uniforms.uDissOff ?? null, doff[0], doff[1]);
+    gl.uniform2f(prog.uniforms.uDistOff ?? null, xo[0], xo[1]);
+    gl.uniform4f(prog.uniforms.uColor ?? null, color[0], color[1], color[2], color[3]);
+    gl.uniform4f(prog.uniforms.uAB ?? null, amount, spec.border, spec.opacity, 0);
+    gl.uniform4f(prog.uniforms.uInt ?? null, spec.intensity[0], spec.intensity[1], spec.infMain, spec.infDiss);
+    gl.uniform4f(prog.uniforms.uFlags1 ?? null, spec.hasDist ? 1 : 0, spec.hasDiss ? 1 : 0, spec.hasRamp ? 1 : 0, spec.mainCh);
+    gl.uniform4f(prog.uniforms.uFlags2 ?? null, spec.dissCh, spec.distCh, spec.auxCh, additive ? 1 : 0);
+  }
+
+  drawQuads(quads: RuntimeQuad[], elapsed: number): void {
+    const gl = this.gl;
+    for (const quad of quads) {
+      let entry = this.quadBuffers.get(quad);
+      if (!entry) {
+        const buffer = gl.createBuffer();
+        if (!buffer) continue;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, quad.vertices, gl.STATIC_DRAW);
+        entry = { buffer, count: quad.vertexCount };
+        this.quadBuffers.set(quad, entry);
+      }
+      const time = quad.stop > 0 ? Math.min(elapsed, quad.stop) : elapsed;
+      const color = scaledColor(
+        quad.spec,
+        quad.alphaKeys,
+        time,
+        quad.spec.ramFamily ? 1 : quad.spec.opacity
+      );
+      if (color[3] <= 0.0005) continue;
+      const amount = effectiveAmount(quad.spec, quad.amountKeys, time);
+      gl.bindBuffer(gl.ARRAY_BUFFER, entry.buffer);
+      if (quad.spec.ramFamily) {
+        const prog = this.composite;
+        gl.useProgram(prog.program);
+        this.useProjection(prog);
+        this.bindAttributes(prog);
+        this.setCompositeUniforms(
+          prog,
+          quad.spec,
+          color,
+          amount,
+          quad.blend === 'add',
+          elapsed
+        );
+        gl.blendFunc(gl.ONE, quad.blend === 'add' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawArrays(gl.TRIANGLES, 0, entry.count);
+        this.disableAttributes(prog);
+      } else {
+        const prog = this.plain;
+        gl.useProgram(prog.program);
+        this.useProjection(prog);
+        this.bindAttributes(prog);
+        this.setPlainUniforms(prog, quad.spec, color, quad.blend === 'add', elapsed);
+        gl.blendFunc(gl.ONE, quad.blend === 'add' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawArrays(gl.TRIANGLES, 0, entry.count);
+        this.disableAttributes(prog);
+      }
+    }
+  }
+
+  drawSystems(systems: RuntimeSystem[], elapsed: number): void {
+    const gl = this.gl;
+    for (const sys of systems) {
+      if (!sys.particles.length) continue;
+      const time = sys.stop > 0 ? Math.min(elapsed, sys.stop) : elapsed;
+      const color = scaledColor(
+        sys.spec,
+        sys.alphaKeys,
+        time,
+        sys.spec.ramFamily ? 1 : sys.spec.opacity,
+        sys.alphaLoop
+      );
+      const amount = effectiveAmount(sys.spec, sys.amountKeys, time);
+      const counts = buildSystemGeometry(sys, time);
+      if (counts.particleCount > 0 && color[3] > 0.0005) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.dynamicBuffer);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          sys.vertexData.subarray(0, counts.particleCount * 8),
+          gl.DYNAMIC_DRAW
+        );
+        if (sys.spec.ramFamily) {
+          const prog = this.composite;
+          gl.useProgram(prog.program);
+          this.useProjection(prog);
+          this.bindAttributes(prog);
+          this.setCompositeUniforms(prog, sys.spec, color, amount, sys.blend === 'add', elapsed);
+          gl.blendFunc(gl.ONE, sys.blend === 'add' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+          gl.drawArrays(gl.TRIANGLES, 0, counts.particleCount);
+          this.disableAttributes(prog);
+        } else {
+          const prog = this.plain;
+          gl.useProgram(prog.program);
+          this.useProjection(prog);
+          this.bindAttributes(prog);
+          this.setPlainUniforms(prog, sys.spec, color, sys.blend === 'add', elapsed);
+          gl.blendFunc(gl.ONE, sys.blend === 'add' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+          gl.drawArrays(gl.TRIANGLES, 0, counts.particleCount);
+          this.disableAttributes(prog);
+        }
+      }
+      if (counts.trailCount > 0 && color[3] > 0.0005) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.trailBuffer);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          sys.trailData.subarray(0, counts.trailCount * 8),
+          gl.DYNAMIC_DRAW
+        );
+        const prog = this.plain;
+        gl.useProgram(prog.program);
+        this.useProjection(prog);
+        this.bindAttributes(prog);
+        // Лента рисуется сплошным цветом (белая 1×1 текстура), цвет вершин несёт градиент.
+        this.setPlainUniforms(prog, sys.spec, [1, 1, 1, 1], true, elapsed, true);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.drawArrays(gl.TRIANGLES, 0, counts.trailCount);
+        this.disableAttributes(prog);
+      }
+    }
+  }
+
+  destroy(): void {
+    const gl = this.gl;
+    for (const map of this.textures.values()) {
+      for (const entry of map.values()) gl.deleteTexture(entry.texture);
+    }
+    this.textures.clear();
+    for (const entry of this.quadBuffers.values()) gl.deleteBuffer(entry.buffer);
+    this.quadBuffers.clear();
+    gl.deleteBuffer(this.dynamicBuffer);
+    gl.deleteBuffer(this.trailBuffer);
+    gl.deleteTexture(this.white);
+    gl.deleteTexture(this.black);
+    gl.deleteProgram(this.plain.program);
+    gl.deleteProgram(this.composite.program);
+  }
+}
+
+// -- симуляция частиц ---------------------------------------------------------
+
+function updateParticle(particle: Particle, system: RuntimeSystem, delta: number): void {
+  particle.age += delta;
+  const progress = clamp(particle.age / particle.life, 0, 1);
+  const gravity = sampleCurve(system.system.gravity, progress, 0, particle.mix);
+  particle.vy -= gravity * 9.81 * UNIT * delta;
+  const velocity = system.system.velocity;
+  if (velocity?.enabled) {
+    particle.x += sampleCurve(velocity.x, progress, 0, particle.mix) * UNIT * delta;
+    particle.y += sampleCurve(velocity.y, progress, 0, particle.mix) * UNIT * delta;
+  }
+  particle.x += particle.vx * delta;
+  particle.y += particle.vy * delta;
+  particle.rotation += particle.omega * delta;
+
+  if (system.trail) {
+    const previous = particle.history[particle.history.length - 1];
+    const moved = previous
+      ? Math.hypot(particle.x - previous.x, particle.y - previous.y)
+      : Infinity;
+    if (moved >= system.trail.minDistance) {
+      particle.history.push({ x: particle.x, y: particle.y, age: particle.age });
+    }
+    const cutoff = particle.age - particle.life * system.trail.lifetime;
+    while (particle.history.length && particle.history[0].age < cutoff) {
+      particle.history.shift();
+    }
+    if (particle.history.length > 64) particle.history.shift();
+  }
+}
+
+function emit(system: RuntimeSystem, count: number, total: number): number {
+  let guard = 0;
+  while (
+    count >= 1 &&
+    system.particles.length < system.max &&
+    total < MAX_PARTICLES &&
+    guard < 60
+  ) {
+    count -= 1;
+    const particle = spawnParticle(system);
+    if (particle) {
+      system.particles.push(particle);
+      total += 1;
+      for (const sub of system.subEmitters) {
+        if (Math.random() > sub.probability) continue;
+        if (sub.target.particles.length >= sub.target.max) continue;
+        const child = spawnParticle(sub.target);
+        if (!child) continue;
+        child.x = particle.x;
+        child.y = particle.y;
+        sub.target.particles.push(child);
+        total += 1;
+      }
+    }
+    guard += 1;
+  }
+  return total;
+}
+
+function updateSystems(systems: RuntimeSystem[], delta: number): void {
+  let total = systems.reduce((count, system) => count + system.particles.length, 0);
+  for (const system of systems) {
+    const duration = Math.max(0.1, system.system.duration || 0.1);
+    system.elapsed += delta;
+    // `startDelay` задерживает старт симуляции: до него система не эмитит,
+    // а её локальный таймер (циклы, burst'ы) начинается с нуля.
+    const started = system.elapsed >= system.delay;
+    const localTime = started ? system.elapsed - system.delay : 0;
+    const cycle = Math.floor(localTime / duration);
+    if (cycle !== system.cycle) {
+      system.cycle = cycle;
+      system.burstFired = [];
+    }
+    const cycleTime = localTime - cycle * duration;
+    const stopByTimer =
+      system.emitStopAt > system.delay && system.elapsed > system.emitStopAt;
+    const oneShotDone = !system.system.loop
+      ? localTime > duration || stopByTimer
+      : system.elapsed > system.emitStopAt;
+    const phase = oneShotDone ? 1 : cycleTime / duration;
+    const rate =
+      !started || oneShotDone
+        ? 0
+        : Math.max(
+            Math.max(0, sampleCurve(system.system.rate, phase, system.rate)),
+            Math.max(0, sampleCurve(system.system.rateOverDistance, phase, system.rateDistance))
+          );
+    if (rate > 0) {
+      system.accumulator += rate * delta;
+      const count = Math.floor(system.accumulator);
+      system.accumulator -= count;
+      total = emit(system, count, total);
+      if (system.accumulator > 4) system.accumulator = 4;
+    }
+    const bursts = system.system.bursts ?? [];
+    for (let index = 0; index < bursts.length; index += 1) {
+      const burst = bursts[index];
+      if (oneShotDone || !started) continue;
+      const cycles = Math.max(1, burst.cycles ?? 1);
+      const interval = Math.max(0.0001, burst.interval ?? 0);
+      let fired = system.burstFired[index] ?? 0;
+      while (fired < cycles) {
+        const time = burst.time + fired * interval;
+        if (cycleTime < time) break;
+        fired += 1;
+        const count = Math.max(0, sampleCurve(burst.count, phase, 0));
+        total = emit(system, count, total);
+      }
+      system.burstFired[index] = fired;
+    }
+    const alive: Particle[] = [];
+    for (const particle of system.particles) {
+      updateParticle(particle, system, delta);
+      if (particle.age >= particle.life) continue;
+      alive.push(particle);
+    }
+    system.particles = alive;
+  }
+}
+
+function ensureCapacity(sys: RuntimeSystem, needed: number, trail: boolean): Float32Array {
+  if (trail) {
+    if (sys.trailData.length < needed) sys.trailData = new Float32Array(needed);
+    return sys.trailData;
+  }
+  if (sys.vertexData.length < needed) sys.vertexData = new Float32Array(needed);
+  return sys.vertexData;
+}
+
+function buildSystemGeometry(sys: RuntimeSystem, _time: number): { particleCount: number; trailCount: number } {
+  const particles = sys.particles;
+  if (!particles.length) return { particleCount: 0, trailCount: 0 };
+  const data = ensureCapacity(sys, particles.length * 6 * 8, false);
+  let p = 0;
+  const push = (x: number, y: number, u: number, v: number, r: number, g: number, b: number, a: number) => {
+    data[p] = x;
+    data[p + 1] = y;
+    data[p + 2] = u;
+    data[p + 3] = v;
+    data[p + 4] = r;
+    data[p + 5] = g;
+    data[p + 6] = b;
+    data[p + 7] = a;
+    p += 8;
+  };
+  const uv = sys.system.uv;
+  const tilesX = uv?.tilesX || 1;
+  const tilesY = uv?.tilesY || 1;
+  const trailOut: number[] = [];
+  const tpush = (
+    x: number,
+    y: number,
+    u: number,
+    v: number,
+    cr: number,
+    cg: number,
+    cb: number,
+    ca: number
+  ) => {
+    trailOut.push(x, y, u, v, cr, cg, cb, ca);
+  };
+  for (const particle of particles) {
+    const progress = clamp(particle.age / particle.life, 0, 1);
+    const lifeColor = sampleGradient(sys.system.colorOverLife, progress, particle.mix);
+    const sizeOver = sys.system.sizeOverLife
+      ? sampleCurve(sys.system.sizeOverLife, progress, 1, particle.mix)
+      : 1;
+    const w = Math.max(1, particle.sizeX * sizeOver);
+    const h = Math.max(1, particle.sizeY * sizeOver);
+    const r = particle.r * lifeColor[0];
+    const g = particle.g * lifeColor[1];
+    const b = particle.b * lifeColor[2];
+    const a = clamp(particle.alpha * lifeColor[3], 0, 1);
+    if (a > 0.002) {
+      const cos = Math.cos(particle.rotation);
+      const sin = Math.sin(particle.rotation);
+      const hw = w / 2;
+      const hh = h / 2;
+      let u0 = 0;
+      let u1 = 1;
+      let vBottom = 0;
+      let vTop = 1;
+      if (uv && tilesX * tilesY > 1) {
+        const frame = sampleCurve(uv.frameOverTime, progress, 0, particle.mix);
+        let column: number;
+        let row: number;
+        if (uv.animationType === 0) {
+          const total = tilesX * tilesY;
+          const index = Math.floor(frame * total) % total;
+          column = index % tilesX;
+          row = Math.floor(index / tilesX);
+        } else {
+          column = Math.floor(frame * tilesX) % tilesX;
+          row = particle.uvRow % tilesY;
+        }
+        u0 = column / tilesX;
+        u1 = (column + 1) / tilesX;
+        vTop = 1 - row / tilesY;
+        vBottom = 1 - (row + 1) / tilesY;
+      }
+      const corner = (lx: number, ly: number, u: number, v: number) =>
+        push(
+          particle.x + lx * cos - ly * sin,
+          particle.y + lx * sin + ly * cos,
+          u,
+          v,
+          r,
+          g,
+          b,
+          a
+        );
+      corner(-hw, -hh, u0, vBottom);
+      corner(hw, -hh, u1, vBottom);
+      corner(hw, hh, u1, vTop);
+      corner(-hw, -hh, u0, vBottom);
+      corner(hw, hh, u1, vTop);
+      corner(-hw, hh, u0, vTop);
+    }
+
+    const trail = sys.trail;
+    if (trail && particle.hasTrail && particle.history.length >= 2) {
+      const points = [...particle.history, { x: particle.x, y: particle.y, age: particle.age }];
+      const n = points.length;
+      const left: Array<[number, number, number]> = [];
+      const right: Array<[number, number, number]> = [];
+      const widthBase = (particle.sizeX + particle.sizeY) * 0.5;
+      for (let i = 0; i < n; i += 1) {
+        const t = i / Math.max(1, n - 1);
+        const width = Math.max(1, sampleCurve(trail.width, t, 1, particle.mix) * widthBase);
+        const prev = points[Math.max(0, i - 1)];
+        const next = points[Math.min(n - 1, i + 1)];
+        const dx = next.x - prev.x;
+        const dy = next.y - prev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        left.push([points[i].x + nx * width * 0.5, points[i].y + ny * width * 0.5, t]);
+        right.push([points[i].x - nx * width * 0.5, points[i].y - ny * width * 0.5, t]);
+      }
+      const colorAt = (t: number): [number, number, number, number] => {
+        const c = sampleGradient(trail.color, t, particle.mix);
+        return [
+          particle.r * c[0],
+          particle.g * c[1],
+          particle.b * c[2],
+          clamp(particle.alpha * c[3], 0, 1),
+        ];
+      };
+      for (let i = 0; i < n - 1; i += 1) {
+        const a0 = left[i];
+        const b0 = right[i];
+        const a1 = left[i + 1];
+        const b1 = right[i + 1];
+        const c0 = colorAt(a0[2]);
+        const c1 = colorAt(a1[2]);
+        tpush(a0[0], a0[1], 0, a0[2], c0[0], c0[1], c0[2], c0[3]);
+        tpush(b0[0], b0[1], 1, b0[2], c0[0], c0[1], c0[2], c0[3]);
+        tpush(a1[0], a1[1], 0, a1[2], c1[0], c1[1], c1[2], c1[3]);
+        tpush(b0[0], b0[1], 1, b0[2], c0[0], c0[1], c0[2], c0[3]);
+        tpush(b1[0], b1[1], 1, b1[2], c1[0], c1[1], c1[2], c1[3]);
+        tpush(a1[0], a1[1], 0, a1[2], c1[0], c1[1], c1[2], c1[3]);
+      }
+    }
+  }
+  const trailCount = trailOut.length / 8;
+  if (trailCount > 0) {
+    if (sys.trailData.length < trailOut.length) sys.trailData = new Float32Array(trailOut.length);
+    sys.trailData.set(trailOut, 0);
+  }
+  return { particleCount: p / 8, trailCount };
 }
 
 export interface StoryFxCanvasProps {
@@ -1693,6 +1999,9 @@ export interface StoryFxCanvasProps {
   duration?: number;
   /** true в слоте `[bgeffect]`: циклические префабы живут до снятия сценарием. */
   bgSlot?: boolean;
+  /** Смещение эффекта внутри canvas (пиксели сцены 1280×720, Y вверх). */
+  offsetX?: number;
+  offsetY?: number;
   /** Вызывается один раз, когда одноразовый эффект завершён или затих. */
   onComplete?: () => void;
 }
@@ -1701,15 +2010,17 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
   name,
   duration,
   bgSlot = false,
+  offsetX = 0,
+  offsetY = 0,
   onComplete,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Колбэки и длительность держим в ref: их смена не должна перезапускать
-  // дорогую загрузку и компиляцию эффекта.
   const durationRef = useRef(duration);
   durationRef.current = duration;
   const bgSlotRef = useRef(bgSlot);
   bgSlotRef.current = bgSlot;
+  const offsetRef = useRef({ x: offsetX, y: offsetY });
+  offsetRef.current = { x: offsetX, y: offsetY };
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -1722,21 +2033,22 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
     let runtime: RuntimeSystem[] = [];
     let quads: RuntimeQuad[] = [];
     let clock = 0;
-    // Автоматический срок жизни одноразового префаба (когда `duration` в теге
-    // не задан). Считаем время по `clock` — игровым секундам после загрузки
-    // и без учёта фоновой вкладки, чтобы медленная сеть не «съедала» показ.
     let autoLimit: number | null = null;
 
-    // Размер и DPR кэшируются по ResizeObserver, а не читаются каждый кадр.
     let cssWidth = 0;
     let cssHeight = 0;
     let ratio = 1;
 
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
-    const context = canvas.getContext('2d');
-    if (!context) return undefined;
-    const ctx: CanvasRenderingContext2D = context;
+    let renderer: FxGlRenderer | null = null;
+    try {
+      renderer = new FxGlRenderer(canvas);
+    } catch {
+      renderer = null;
+    }
+    if (!renderer) return undefined;
+    const glRenderer = renderer;
 
     const measure = () => {
       cssWidth = canvas.clientWidth;
@@ -1749,7 +2061,6 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
       observer = new ResizeObserver(measure);
       observer.observe(canvas);
     }
-    // Смена DPR (перетаскивание окна между мониторами) не меняет размер.
     window.addEventListener('resize', measure);
 
     const finish = () => {
@@ -1762,6 +2073,43 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
       onCompleteRef.current?.();
     };
 
+    const prewarm = (systems: RuntimeSystem[]) => {
+      for (const system of systems) {
+        if (!system.system.prewarm) continue;
+        const life = spawnValue(system.system.life, 1);
+        const count = Math.min(system.max, Math.round((system.rate + system.rateDistance) * life));
+        for (let index = 0; index < count; index += 1) {
+          const age = Math.random() * life;
+          const particle = spawnParticle(system, 0);
+          if (!particle) continue;
+          const steps = Math.min(40, Math.max(1, Math.ceil(age / 0.05)));
+          const dt = age / steps;
+          for (let step = 0; step < steps; step += 1) updateParticle(particle, system, dt);
+          particle.age = age;
+          system.particles.push(particle);
+        }
+      }
+    };
+
+    const drawFrame = (elapsed: number) => {
+      if (!cssWidth || !cssHeight) return;
+      const pixelWidth = Math.round(cssWidth * ratio);
+      const pixelHeight = Math.round(cssHeight * ratio);
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+      }
+      const factor = Math.max(cssWidth / DESIGN_W, cssHeight / DESIGN_H);
+      const projX = (factor * 2) / cssWidth;
+      const projY = (factor * 2) / cssHeight;
+      // Смещение `[bgeffect(x,y)]` применяем в проекции, а не сдвигом DOM-canvas:
+      // сдвинутый canvas обрезает эффект по своим границам до трансформации.
+      const offset = offsetRef.current;
+      glRenderer.beginFrame(pixelWidth, pixelHeight, projX, projY, offset.x, offset.y);
+      glRenderer.drawQuads(quads, elapsed);
+      glRenderer.drawSystems(runtime, elapsed);
+    };
+
     const step = (now: number) => {
       if (cancelled || finished) return;
       if (document.hidden) {
@@ -1771,28 +2119,31 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
       }
       const delta = last ? Math.min(0.05, (now - last) / 1000) : 0;
       last = now;
-      update(runtime, delta);
+      updateSystems(runtime, delta);
       clock += delta;
-      draw(runtime, quads, clock);
-
+      drawFrame(clock);
       const explicit = durationRef.current;
-      const limit =
-        typeof explicit === 'number' && explicit > 0 ? explicit : autoLimit;
-      // `limit === null` — бесконечный фоновый слот `[bgeffect]`: его снимает
-      // сценарий (размонтирование слота), а не внутренний таймер или `isIdle`.
+      const limit = typeof explicit === 'number' && explicit > 0 ? explicit : autoLimit;
       if (typeof limit === 'number' && limit > 0) {
         if (clock >= limit) {
           finish();
           return;
         }
-        // Одноразовый эффект без живых частиц и квадов больше ничего не
-        // нарисует: не жжём rAF вхолостую.
         if (isIdle()) {
           finish();
           return;
         }
       }
       frame = requestAnimationFrame(step);
+    };
+
+    const isIdle = (): boolean => {
+      if (quads.length > 0) return false;
+      for (const system of runtime) {
+        if (system.elapsed < system.emitStopAt) return false;
+      }
+      if (runtime.some((system) => system.particles.length > 0)) return false;
+      return true;
     };
 
     const start = () => {
@@ -1803,61 +2154,31 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
       frame = requestAnimationFrame(step);
     };
 
-    function prewarm(systems: RuntimeSystem[]) {
-      for (const system of systems) {
-        if (!system.system.prewarm) continue;
-        const life = spawnValue(system.system.life, 1);
-        const count = Math.min(
-          system.max,
-          Math.round((system.rate + system.rateDistance) * life)
-        );
-        for (let index = 0; index < count; index += 1) {
-          const age = Math.random() * life;
-          const particle = spawnParticle(system, 0);
-          if (!particle) continue;
-          // Прогреваем не только возраст, но и позицию/скорость: иначе
-          // первые секунды у эмиттера висело плотное пятно.
-          warmParticle(particle, system, age);
-          system.particles.push(particle);
-        }
-      }
-    }
-
-    function warmParticle(particle: Particle, system: RuntimeSystem, age: number) {
-      if (age <= 0) return;
-      const steps = Math.min(40, Math.max(1, Math.ceil(age / 0.05)));
-      const dt = age / steps;
-      for (let index = 0; index < steps; index += 1) {
-        updateParticle(particle, system, dt);
-      }
-      particle.age = age;
-    }
-
-    function isIdle(): boolean {
-      // Статичные и скроллящиеся квады видны и без частиц: раньше `isIdle()`
-      // возвращал true на первом же кадре чисто-квадовых слэшей (`slash_01_l`
-      // умирал за 0.06 с вместо ~1 с). Пока квады есть, ждём их `limit`.
-      if (quads.length > 0) return false;
-      for (const system of runtime) {
-        if (system.elapsed < system.emitStopAt) return false;
-      }
-      if (runtime.some((system) => system.particles.length > 0)) return false;
-      return true;
-    }
-
     let cancelIdle: (() => void) | null = null;
+    const idleRequest = (
+      window as unknown as {
+        requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+      }
+    ).requestIdleCallback;
+    const schedule = (callback: () => void): (() => void) => {
+      if (typeof idleRequest === 'function') {
+        const id = idleRequest(callback, { timeout: 250 });
+        return () => {
+          (window as unknown as { cancelIdleCallback?: (handle: number) => void }).cancelIdleCallback?.(id);
+        };
+      }
+      const id = window.setTimeout(callback, 16);
+      return () => window.clearTimeout(id);
+    };
+
     void loadStoryFx(name).then((loaded) => {
       if (cancelled || finished) return;
       if (!loaded) {
         finish();
         return;
       }
-      // Компиляция делает `getImageData/putImageData` и растеризацию мешей:
-      // у тяжёлых эффектов это давало hitch на первом кадре. Уводим её в idle.
-      cancelIdle = scheduleIdle(() => {
+      cancelIdle = schedule(() => {
         if (cancelled || finished) return;
-        // Квады `MeshRenderer` — не только «эффекты без частиц»: у слэшей и
-        // линий это основной слой, а частицы лишь добавляют искры.
         runtime = compileSystems(loaded);
         quads = compileQuads(loaded);
         autoLimit = configureLifetime(loaded, runtime, quads, bgSlotRef.current);
@@ -1869,372 +2190,6 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
       });
     });
 
-    function emit(system: RuntimeSystem, count: number, total: number): number {
-      let guard = 0;
-      while (
-        count >= 1 &&
-        system.particles.length < system.max &&
-        total < MAX_PARTICLES &&
-        guard < 60
-      ) {
-        count -= 1;
-        const particle = spawnParticle(system);
-        if (particle) {
-          system.particles.push(particle);
-          total += 1;
-          for (const sub of system.subEmitters) {
-            if (Math.random() > sub.probability) continue;
-            if (sub.target.particles.length >= sub.target.max) continue;
-            const child = spawnParticle(sub.target);
-            if (!child) continue;
-            child.x = particle.x;
-            child.y = particle.y;
-            sub.target.particles.push(child);
-            total += 1;
-          }
-        }
-        guard += 1;
-      }
-      return total;
-    }
-
-    /** Один шаг физики частицы: гравитация, velocity-модуль, поворот. */
-    function updateParticle(particle: Particle, system: RuntimeSystem, delta: number) {
-      particle.age += delta;
-      const progress = clamp(particle.age / particle.life, 0, 1);
-
-      // Unity: gravityModifier умножает гравитацию мира (9.81 м/с²),
-      // а не «единицу» — без коэффициента падение было в 9.81 раза слабее.
-      const gravity = sampleCurve(system.system.gravity, progress, 0);
-      particle.vy -= gravity * 9.81 * UNIT * delta;
-
-      const velocity = system.system.velocity;
-      if (velocity?.enabled) {
-        particle.x += sampleCurve(velocity.x, progress, 0) * UNIT * delta;
-        particle.y += sampleCurve(velocity.y, progress, 0) * UNIT * delta;
-      }
-
-      particle.x += particle.vx * delta;
-      particle.y += particle.vy * delta;
-      // `rotationOverLife` — рад/с, угол интегрируется по времени.
-      particle.rotation += particle.omega * delta;
-
-      // Trail: запоминаем точки, пока частица не ушла дальше
-      // `minVertexDistance`; старые отваливаются по времени жизни полосы.
-      if (system.trail) {
-        const previous = particle.history[particle.history.length - 1];
-        const moved = previous
-          ? Math.hypot(particle.x - previous.x, particle.y - previous.y)
-          : Infinity;
-        if (moved >= system.trail.minDistance) {
-          particle.history.push({ x: particle.x, y: particle.y, age: particle.age });
-        }
-        const cutoff = particle.age - system.trail.lifetime;
-        while (particle.history.length && particle.history[0].age < cutoff) {
-          particle.history.shift();
-        }
-        if (particle.history.length > 64) particle.history.shift();
-      }
-    }
-
-    function update(systems: RuntimeSystem[], delta: number) {
-      let total = systems.reduce((count, system) => count + system.particles.length, 0);
-      for (const system of systems) {
-        const duration = Math.max(0.1, system.system.duration || 0.1);
-        system.elapsed += delta;
-
-        // Номер цикла `duration`: на новом цикле счётчики burst сбрасываются,
-        // иначе glitch/tvnoise/вспышки срабатывали один раз и замирали.
-        const cycle = Math.floor(system.elapsed / duration);
-        if (cycle !== system.cycle) {
-          system.cycle = cycle;
-          system.burstFired = [];
-        }
-        const cycleTime = system.elapsed - cycle * duration;
-
-        // `rateOverTime` — кривая по времени системы, а не константа: у части
-        // эффектов она стартует с нуля и растёт. Раньше значение бралось
-        // один раз в t=0, и такие системы не выпускали ни одной частицы.
-        const oneShotDone =
-          !system.system.loop
-            ? system.elapsed > duration || system.elapsed > system.emitStopAt
-            : system.elapsed > system.emitStopAt;
-        const phase = oneShotDone ? 1 : cycleTime / duration;
-        const rate = oneShotDone || system.elapsed < system.delay
-          ? 0
-          : Math.max(
-              Math.max(0, sampleCurve(system.system.rate, phase, system.rate)),
-              Math.max(
-                0,
-                sampleCurve(system.system.rateOverDistance, phase, system.rateDistance)
-              )
-            );
-        if (rate > 0) {
-          system.accumulator += rate * delta;
-          const count = Math.floor(system.accumulator);
-          system.accumulator -= count;
-          total = emit(system, count, total);
-          if (system.accumulator > 4) system.accumulator = 4;
-        }
-
-        // Bursts: `[time, count, cycles, interval]` — вспышки и взрывы.
-        const bursts = system.system.bursts ?? [];
-        for (let index = 0; index < bursts.length; index += 1) {
-          const burst = bursts[index];
-          if (oneShotDone || system.elapsed < system.delay) continue;
-          const cycles = Math.max(1, burst.cycles ?? 1);
-          const interval = Math.max(0.0001, burst.interval ?? 0);
-          let fired = system.burstFired[index] ?? 0;
-          while (fired < cycles) {
-            // Время вспышки — внутри текущего цикла `duration`.
-            const time = burst.time + fired * interval;
-            if (cycleTime < time) break;
-            fired += 1;
-            const count = Math.max(0, sampleCurve(burst.count, phase, 0));
-            total = emit(system, count, total);
-          }
-          system.burstFired[index] = fired;
-        }
-
-        const alive: Particle[] = [];
-        for (const particle of system.particles) {
-          updateParticle(particle, system, delta);
-          if (particle.age >= particle.life) continue;
-          alive.push(particle);
-        }
-        system.particles = alive;
-      }
-    }
-
-    function draw(systems: RuntimeSystem[], layers: RuntimeQuad[], elapsed: number) {
-      if (!canvas || !cssWidth || !cssHeight) return;
-
-      const pixelWidth = Math.round(cssWidth * ratio);
-      const pixelHeight = Math.round(cssHeight * ratio);
-      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
-        canvas.width = pixelWidth;
-        canvas.height = pixelHeight;
-      }
-
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.clearRect(0, 0, cssWidth, cssHeight);
-
-      // Фон сцены растягивается как `object-cover`, поэтому эффект
-      // масштабируется по большей стороне: иначе на широком/высоком окне
-      // частицы выглядят мельче фона и смещаются к центру.
-      const factor = Math.max(cssWidth / DESIGN_W, cssHeight / DESIGN_H);
-      const centerX = cssWidth / 2;
-      const centerY = cssHeight / 2;
-
-      for (const quad of layers) {
-        const width = quad.width * factor;
-        const height = quad.height * factor;
-        if (width < 1 || height < 1) continue;
-
-        // Клип играет один раз: после `stop` держим последний ключ.
-        const time = quad.stop > 0 ? Math.min(elapsed, quad.stop) : elapsed;
-        // Кривая альфы материала (`_MainColor.a` / `_TintColor.a`) задаёт
-        // появление слоя (дым, вспышки, вторая и третья волны виньеток).
-        let alpha = quad.opacityKeys
-          ? clamp(sampleKeys(quad.opacityKeys, time, quad.alpha), 0, 1)
-          : quad.alpha;
-        if (quad.amountKeys) {
-          const amount = Math.max(0, sampleKeys(quad.amountKeys, time, quad.amountBase));
-          // Маска запечена на наименьшем `_Amount` (`amountBase`); чем выше
-          // `_Amount`, тем сильнее слой растворён относительно этого запечённого
-          // состояния. Так корректно работают и «1 → 0» (раскрытие), и
-          // «0.685 → 0.025» (затемнение маски).
-          alpha *= clamp(
-            (1 - amount) / Math.max(0.05, 1 - quad.amountBase),
-            0,
-            1
-          );
-        }
-        if (alpha < 0.01) continue;
-
-        ctx.globalCompositeOperation = quad.blend === 'add' ? 'lighter' : 'source-over';
-        ctx.globalAlpha = alpha;
-        ctx.save();
-        ctx.translate(centerX + quad.x * factor, centerY - quad.y * factor);
-        if (quad.rotation) ctx.rotate(-quad.rotation);
-
-        // Пивот меша не в центре: спрайт смещаем в повёрнутой системе.
-        const cos = Math.cos(quad.rotation);
-        const sin = Math.sin(quad.rotation);
-        const left = (quad.offset[0] * cos - quad.offset[1] * sin) * factor - width / 2;
-        const top = -(quad.offset[0] * sin + quad.offset[1] * cos) * factor - height / 2;
-
-        const texture = quad.texture;
-        const axes = quad.scroll[0] || quad.scroll[1] ? seamlessAxes(texture) : { h: false, v: false };
-        const dx = axes.h ? -(((quad.scroll[0] * elapsed) % 1) * width) : 0;
-        const dy = axes.v ? -(((quad.scroll[1] * elapsed) % 1) * height) : 0;
-
-        if (dx || dy) {
-          // Скролл UV: тайл сдвигается и заворачивается по краям.
-          ctx.beginPath();
-          ctx.rect(left, top, width, height);
-          ctx.clip();
-          for (let kx = dx ? -1 : 0; kx <= (dx ? 1 : 0); kx += 1) {
-            for (let ky = dy ? -1 : 0; ky <= (dy ? 1 : 0); ky += 1) {
-              ctx.drawImage(
-                texture,
-                left + dx + kx * width,
-                top + dy + ky * height,
-                width,
-                height
-              );
-            }
-          }
-          ctx.restore();
-          continue;
-        }
-
-        ctx.drawImage(texture, left, top, width, height);
-        ctx.restore();
-      }
-
-      // Скролл текстуры задаётся один раз на кадр: смещение в пикселях
-      // текстуры, а не в пикселях частицы.
-      for (const system of systems) {
-        if (!system.scroll[0] && !system.scroll[1]) continue;
-        const uv = system.system.uv;
-        if (uv && uv.tilesX * uv.tilesY > 1) continue;
-        if (!system.texture) continue;
-        if (!system.pattern) system.pattern = ctx.createPattern(system.texture, 'repeat');
-        if (!system.pattern) continue;
-        const texture = system.texture as HTMLImageElement | HTMLCanvasElement;
-        system.pattern.setTransform(
-          new DOMMatrix().translate(
-            system.scroll[0] * system.elapsed * texture.width,
-            -system.scroll[1] * system.elapsed * texture.height
-          )
-        );
-      }
-
-      // Trail-полосы рисуем до частиц: голова должна быть поверх хвоста.
-      for (const system of systems) {
-        if (!system.trail || !system.texture || !system.particles.length) continue;
-        ctx.globalCompositeOperation = system.blend === 'add' ? 'lighter' : 'source-over';
-        for (const particle of system.particles) {
-          if (particle.history.length < 2) continue;
-          const trailTexture = tintTexture(system.texture, [
-            particle.r,
-            particle.g,
-            particle.b,
-          ]);
-          const points = [
-            ...particle.history,
-            { x: particle.x, y: particle.y, age: particle.age },
-          ];
-          for (let index = 1; index < points.length; index += 1) {
-            const from = points[index - 1];
-            const to = points[index];
-            const progress = index / (points.length - 1);
-            // Ширина полосы задана в юнитах сцены, а не в размере частицы:
-            // у искр и линий `startSize` может быть нулевым, и полоса — это
-            // единственное, что видно.
-            const width = Math.max(
-              1,
-              sampleCurve(system.trail.width, progress, 1) * UNIT * factor
-            );
-            const color = sampleGradient(system.trail.color, progress);
-            const alpha = clamp(particle.alpha * color[3] * progress, 0, 1);
-            if (alpha < 0.01) continue;
-            const dx = (to.x - from.x) * factor;
-            const dy = -(to.y - from.y) * factor;
-            const length = Math.hypot(dx, dy) + width;
-            if (length < 1) continue;
-            ctx.globalAlpha = alpha;
-            ctx.save();
-            ctx.translate(centerX + to.x * factor, centerY - to.y * factor);
-            ctx.rotate(Math.atan2(dy, dx));
-            ctx.drawImage(trailTexture, -length, -width / 2, length, width);
-            ctx.restore();
-          }
-        }
-      }
-
-      for (const system of systems) {
-        if (!system.particles.length || !system.texture) continue;
-        ctx.globalCompositeOperation = system.blend === 'add' ? 'lighter' : 'source-over';
-        for (const particle of system.particles) {
-          const progress = particle.age / particle.life;
-          const color = sampleGradient(system.system.colorOverLife, progress);
-          const alpha = clamp(particle.alpha * color[3], 0, 1);
-          if (alpha < 0.01) continue;
-
-          // Размер меняется по Size over Lifetime, а не фиксируется при
-          // рождении; иначе дым/искры не растут и не угасают, как в игре.
-          const sizeOver = system.system.sizeOverLife
-            ? sampleCurve(system.system.sizeOverLife, progress, 1)
-            : 1;
-          const width = Math.max(1, particle.sizeX * factor * sizeOver);
-          const height = Math.max(1, particle.sizeY * factor * sizeOver);
-          // `rotationOverLife` уже проинтегрирован в `particle.rotation`.
-          const rotation = particle.rotation;
-          // RGB градиента и тинта: пламя переходит из жёлтого в красный,
-          // а не только гаснет по альфе.
-          const texture = tintTexture(system.texture, [
-            particle.r * color[0],
-            particle.g * color[1],
-            particle.b * color[2],
-          ]);
-
-          ctx.globalAlpha = alpha;
-          ctx.save();
-          ctx.translate(
-            centerX + particle.x * factor,
-            centerY - particle.y * factor
-          );
-          // Unity вращает против часовой стрелки в системе с Y вверх,
-          // у canvas Y направлен вниз — знак поворота инвертируется.
-          if (rotation) ctx.rotate(-rotation);
-
-          const uv = system.system.uv;
-          if (system.pattern && !(uv && uv.tilesX * uv.tilesY > 1)) {
-            // Ползущая текстура: заливка повторяющимся узором со сдвигом UV.
-            ctx.fillStyle = system.pattern;
-            ctx.fillRect(-width / 2, -height / 2, width, height);
-            ctx.restore();
-            continue;
-          }
-          if (uv && uv.tilesX * uv.tilesY > 1) {
-            // Атлас: у светлячков 2×2, каждый кадр — один светлячок.
-            const frame = sampleCurve(uv.frameOverTime, progress, 0);
-            let column: number;
-            let row: number;
-            if (uv.animationType === 0) {
-              const total = uv.tilesX * uv.tilesY;
-              const index = Math.floor(frame * total) % total;
-              column = index % uv.tilesX;
-              row = Math.floor(index / uv.tilesX);
-            } else {
-              column = Math.floor(frame * uv.tilesX) % uv.tilesX;
-              row = particle.uvRow % uv.tilesY;
-            }
-            const tileW = texture.width / uv.tilesX;
-            const tileH = texture.height / uv.tilesY;
-            ctx.drawImage(
-              texture,
-              column * tileW,
-              row * tileH,
-              tileW,
-              tileH,
-              -width / 2,
-              -height / 2,
-              width,
-              height
-            );
-          } else {
-            ctx.drawImage(texture, -width / 2, -height / 2, width, height);
-          }
-          ctx.restore();
-        }
-      }
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-    }
-
     return () => {
       cancelled = true;
       finished = true;
@@ -2242,6 +2197,7 @@ export const StoryFxCanvas: React.FC<StoryFxCanvasProps> = ({
       cancelIdle?.();
       observer?.disconnect();
       window.removeEventListener('resize', measure);
+      glRenderer.destroy();
     };
   }, [name]);
 

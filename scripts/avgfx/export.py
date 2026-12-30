@@ -574,7 +574,18 @@ class Exporter:
         count = int(vertex.get("m_VertexCount") or 0)
         data = vertex.get("m_DataSize") or b""
         channels = vertex.get("m_Channels") or []
-        indices = list(tree.get("m_IndexBuffer") or [])
+        raw_indices = tree.get("m_IndexBuffer") or []
+        if isinstance(raw_indices, str):
+            raw_indices = raw_indices.encode("latin1")
+        index_bytes = bytes(raw_indices)
+        # Unity хранит `m_IndexBuffer` как поток байтов uint16 (little-endian);
+        # `list()` по нему давал байты [0,0,1,0,...] вместо индексов [0,1,2...],
+        # и каждый второй индекс треугольника превращался в вершину 0.
+        indices = (
+            list(struct.unpack(f"<{len(index_bytes) // 2}H", index_bytes))
+            if len(index_bytes) % 2 == 0
+            else []
+        )
         if count <= 0 or not isinstance(data, (bytes, bytearray)) or len(data) < count:
             return None
         if len(channels) <= 4 or not indices or len(indices) > 6000:

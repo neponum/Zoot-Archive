@@ -16,6 +16,12 @@ const BASES = [
 
 const REQUEST_TIMEOUT = 12000;
 /**
+ * Версия формата/данных `index.json`. GitHub raw кэширует файлы на 5 минут,
+ * а браузер может отдать старый ответ (в т.ч. 304) после исправления
+ * выгрузки — параметр сбрасывает этот кэш у всех эффектов сразу.
+ */
+const FX_INDEX_VERSION = '3';
+/**
  * Текстуры качаются с собственным таймаутом: раньше зависший `Image.onload`
  * останавливал весь prefetch, а вместе с ним и экран загрузки сцены.
  */
@@ -42,6 +48,9 @@ export interface FxGradient {
   color?: number[];
   colors?: number[][];
   alphas?: number[][];
+  minColor?: number[];
+  minColors?: number[][];
+  minAlphas?: number[][];
 }
 
 export interface FxShape {
@@ -117,6 +126,8 @@ export interface FxSubEmitter {
 
 export interface FxSystem {
   node: string;
+  /** Пространство симуляции (`local` / `world`). */
+  simulationSpace?: string;
   /** PathID компонента — по нему суб-эмиттеры находят получателя. */
   id?: number;
   duration: number;
@@ -162,6 +173,8 @@ export interface FxComponent {
   materials?: FxMaterial[] | null;
   /** У `MeshFilter` — имя меша в `FxIndex.meshes`. */
   mesh?: string | null;
+  /** `m_Enabled` рендерера. */
+  enabled?: boolean;
   /** Поля `MonoBehaviour` (`behaviour`), включая `_effectDuration` контроллера. */
   fields?: Record<string, unknown>;
 }
@@ -169,14 +182,15 @@ export interface FxComponent {
 /**
  * Геометрия меша квада.
  *
- * `v` — позиции в локальных координатах меша, `uv` — текстурные координаты,
- * `idx` — индексы треугольников. Без неё квад рисовался прямоугольником:
- * лучи `avg_sunshine_01` — лента `AVG_plane_06`, а не экранный лист.
+ * `v` — позиции в локальных координатах меша (`[x, y, z]` или `[x, y]`),
+ * `uv` — текстурные координаты, `idx` — индексы треугольников,
+ * `col` — вершинные цвета RGBA (0..1).
  */
 export interface FxMesh {
   v: number[][];
   uv: number[][];
   idx: number[];
+  col?: number[][];
 }
 
 export interface FxNode {
@@ -193,9 +207,11 @@ export interface FxNode {
 export interface FxMaterial {
   name?: string;
   shader?: string | null;
+  blend?: 'add' | 'alpha';
   floats?: Record<string, number>;
   colors?: Record<string, number[]>;
   textures?: Record<string, { file: string; scale?: number[]; offset?: number[] }>;
+  wrap?: Record<string, number[]>;
 }
 
 /** Кривая анимации клипа: путь узла (CRC), атрибут и ключи [время, значение]. */
@@ -428,7 +444,10 @@ export function loadStoryFx(name: string, signal?: AbortSignal): Promise<StoryFx
   const task = (async (): Promise<StoryFxBundle | null> => {
     for (const base of BASES) {
       if (signal?.aborted) return null;
-      const index = await fetchJson(`${base}/${stem}/index.json`, signal);
+      const index = await fetchJson(
+        `${base}/${stem}/index.json?v=${FX_INDEX_VERSION}`,
+        signal
+      );
       if (!index || !Array.isArray(index.systems)) continue;
 
       const files = Object.keys(index.images || {}).filter(isPrefabImage);
