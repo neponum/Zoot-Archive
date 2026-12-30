@@ -104,22 +104,16 @@ async function clearAllCaches() {
  * Свежая перезагрузка в обход старых service worker и Cache Storage.
  * Нужна, когда после деплоя старый чанк уже удалён с сервера.
  */
-export async function forceFreshReload(tag = 'fresh'): Promise<void> {
+export async function forceFreshReload(_tag = 'fresh'): Promise<void> {
   if (typeof window === 'undefined') return;
   if (platform.kind !== 'web') {
     window.location.reload();
     return;
   }
-  try {
-    const registrations = await navigator.serviceWorker?.getRegistrations?.();
-    await Promise.all((registrations ?? []).map((registration) => registration.unregister()));
-  } catch {
-    /* service worker мог быть уже снят */
-  }
-  await clearAllCaches();
-  const url = new URL(window.location.href);
-  url.searchParams.set('_v', `${tag}-${Date.now()}`);
-  window.location.replace(url.toString());
+  // Идём через /api/clear-cache: этот путь обходит NavigationRoute даже
+  // старого service worker и гарантированно снимает его кэш перед возвратом.
+  const next = `${window.location.pathname}${window.location.search}`;
+  window.location.replace(`/api/clear-cache?next=${encodeURIComponent(next)}`);
 }
 
 /** Ошибка загрузки lazy-чанка после обновления сайта. */
@@ -166,21 +160,8 @@ async function reloadWithFreshBuild() {
   applying = true;
 
   const build = pendingBuild;
-  const cacheKey = build ?? `sw-${Date.now()}`;
   if (build) markApplied(build);
-
-  try {
-    const registrations = await navigator.serviceWorker?.getRegistrations?.();
-    await Promise.all((registrations ?? []).map((registration) => registration.unregister()));
-  } catch {
-    /* service worker мог быть уже снят */
-  }
-
-  await clearAllCaches();
-
-  const url = new URL(window.location.href);
-  url.searchParams.set('_v', cacheKey);
-  window.location.replace(url.toString());
+  await forceFreshReload('build');
 }
 
 /** Применить готовое обновление. */

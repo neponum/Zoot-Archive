@@ -75,6 +75,7 @@ export default defineConfig(({mode}) => {
           // на обычных страницах и при переходе из читалки.
           skipWaiting: true,
           clientsClaim: true,
+          importScripts: ['sw-extra.js'],
           navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/version\.json$/],
           // Арт глав и событий лежит на внешнем зеркале и не меняется —
           // держим его в кэше браузера, чтобы карта и панель главы

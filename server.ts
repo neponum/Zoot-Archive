@@ -95,6 +95,44 @@ async function startServer() {
     return next(err);
   });
 
+  // Аварийный сброс старого service worker и Cache Storage у застрявших
+  // клиентов. Путь под /api/ обходит NavigationRoute старого SW (он в denylist),
+  // поэтому страница открывается даже если старая оболочка закэширована.
+  // localStorage/IndexedDB не трогаем — прогресс чтения сохраняется.
+  app.get("/api/clear-cache", (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    const rawNext = typeof req.query.next === 'string' ? req.query.next : '/';
+    const safeNext =
+      rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/api/')
+        ? rawNext
+        : '/';
+    const nextLiteral = JSON.stringify(safeNext).replace(/</g, '\\u003c');
+    res.type("html").send(`<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Обновление rhodes.monster</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#060608;color:#e8e8e8;font:14px/1.5 system-ui,sans-serif;text-align:center;padding:24px}small{display:block;margin-top:8px;color:#8a8a8a}</style>
+</head><body><div>Сбрасываем кэш и загружаем свежую версию…<small>Прогресс чтения и настройки сохраняются.</small></div>
+<script>
+(async function () {
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+      var regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(function (r) { return r.unregister(); }));
+    }
+  } catch (e) {}
+  try {
+    if (window.caches && window.caches.keys) {
+      var keys = await window.caches.keys();
+      await Promise.all(keys.map(function (k) { return window.caches.delete(k); }));
+    }
+  } catch (e) {}
+  var next = ${nextLiteral};
+  var sep = next.indexOf('?') >= 0 ? '&' : '?';
+  location.replace(next + sep + '_v=reset-' + Date.now());
+})();
+</script></body></html>`);
+  });
+
   // API Routes FIRST
   app.use("/api/proxy", proxyRoutes);
   app.use("/api/bug-report", bugRoutes);

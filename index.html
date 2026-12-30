@@ -15,23 +15,10 @@
             if (prev && Date.now() - prev < 60000) return;
             sessionStorage.setItem(KEY, String(Date.now()));
           } catch (e) {}
-          try {
-            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-              navigator.serviceWorker.getRegistrations().then(function (regs) {
-                regs.forEach(function (r) { r.unregister(); });
-              }).catch(function () {});
-            }
-          } catch (e) {}
-          try {
-            if (window.caches && window.caches.keys) {
-              window.caches.keys().then(function (keys) {
-                keys.forEach(function (k) { window.caches.delete(k); });
-              }).catch(function () {});
-            }
-          } catch (e) {}
-          var url = new URL(window.location.href);
-          url.searchParams.set('_v', tag + '-' + Date.now());
-          setTimeout(function () { window.location.replace(url.toString()); }, 80);
+          // Через /api/clear-cache: путь обходит NavigationRoute старого SW
+          // и снимает его кэш, затем возвращает на текущую страницу.
+          var next = window.location.pathname + window.location.search;
+          window.location.replace('/api/clear-cache?next=' + encodeURIComponent(next));
         }
         window.addEventListener('error', function (event) {
           var target = event.target;
