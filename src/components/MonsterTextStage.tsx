@@ -218,7 +218,7 @@ export const MonsterTextStage: React.FC = () => {
         {/* TERMINAL (мобильный): карточки столбиком, каждая во всю ширину экрана */}
         <section
           aria-label="Terminal"
-          className="relative z-20 flex w-full h-screen flex-col gap-6 overflow-y-auto overflow-x-hidden px-3 pb-10 pt-32 md:hidden"
+          className="relative z-20 flex w-full h-screen flex-col gap-6 overflow-y-auto overflow-x-hidden px-3 pb-10 pt-40 md:hidden"
           style={{
             backgroundImage:
               'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.38) 0%, rgba(196,199,199,0.28) 100%)',
@@ -236,7 +236,7 @@ export const MonsterTextStage: React.FC = () => {
                   fontFamily:
                     "'Barlow Semi Condensed', 'Barlow Condensed', 'Oswald', sans-serif",
                 }}
-                className="mt-2 text-[10px] font-bold uppercase leading-none tracking-[0.015em] text-[#5e6060] select-none"
+                className="mt-4 text-[10px] font-bold uppercase leading-none tracking-[0.015em] text-[#5e6060] select-none"
               >
                 {card.label}
               </span>

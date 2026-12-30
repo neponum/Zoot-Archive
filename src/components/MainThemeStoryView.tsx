@@ -18,7 +18,7 @@ import {
   StoryRecollectionPage,
 } from './story/StoryRecollectionPage';
 import { Link } from 'react-router-dom';
-import { Play } from 'lucide-react';
+import { CalendarDays, ChevronDown, ListOrdered, Play, Waypoints } from 'lucide-react';
 import READING_ORDER from '../data/readingOrder.json';
 
 /** Постеры событий, у которых нет обычного баннера-арта (коллабы и свежие CN):
@@ -953,10 +953,43 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
     setStoryMode((prev) => (prev === initialMode ? prev : initialMode));
   }, [initialMode]);
 
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const modeMenuRef = useRef<HTMLDivElement | null>(null);
+  const modeTabs: Array<[StoryMode, string, string]> = isRussianUi
+    ? [
+        ['year', 'Годы', 'Годы'],
+        ['line', 'Линии', 'Сюжетные линии'],
+        ['order', 'Порядок', 'Порядок чтения'],
+      ]
+    : [
+        ['year', 'Years', 'Years'],
+        ['line', 'Lines', 'Storylines'],
+        ['order', 'Order', 'Order'],
+      ];
+
   const changeMode = (next: StoryMode) => {
     setStoryMode(next);
+    setModeMenuOpen(false);
     onModeChange?.(next);
   };
+
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    const handleOutside = (event: PointerEvent) => {
+      if (modeMenuRef.current && !modeMenuRef.current.contains(event.target as Node)) {
+        setModeMenuOpen(false);
+      }
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setModeMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [modeMenuOpen]);
 
   // На телефонах карта недоступна: при узком экране всегда уходим в сетку.
   useEffect(() => {
@@ -2838,26 +2871,107 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
             </svg>
           </button>
 
-          {/* Тумблер режима: годы, сюжетные линии или порядок чтения */}
+          {/* Мобильный переключатель: круглая кнопка, раскрывающаяся вниз в капсулу с иконками */}
+          <div ref={modeMenuRef} className="relative sm:hidden">
+            {(() => {
+              const ActiveIcon =
+                storyMode === 'line' ? Waypoints : storyMode === 'order' ? ListOrdered : CalendarDays;
+              return (
+                <div
+                  style={{ height: modeMenuOpen ? 164 : 44 }}
+                  className={`flex w-11 flex-col items-center overflow-hidden rounded-full border p-1 shadow-[0_12px_30px_rgba(0,0,0,0.6)] backdrop-blur-md transition-all duration-300 ease-out ${
+                    modeMenuOpen
+                      ? 'border-white/15 bg-[#0b0e12]/90 ring-1 ring-black/40'
+                      : 'border-white/20 bg-[#0b0e12]/75 hover:border-white/45 hover:bg-[#12161c]/85'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setModeMenuOpen((open) => !open)}
+                    aria-label={isRussianUi ? 'Группировка глав' : 'Chapter grouping'}
+                    aria-haspopup="menu"
+                    aria-expanded={modeMenuOpen}
+                    className={`relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-all duration-200 active:scale-95 ${
+                      modeMenuOpen
+                        ? 'bg-white text-[#111418] shadow-[0_4px_14px_rgba(255,255,255,0.25)]'
+                        : 'text-white/85'
+                    }`}
+                  >
+                    {modeMenuOpen ? (
+                      <ChevronDown
+                        className="h-4 w-4 rotate-180"
+                        strokeWidth={2.4}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ActiveIcon
+                        className="h-[18px] w-[18px]"
+                        strokeWidth={1.9}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+
+                  <div
+                    role="menu"
+                    aria-label={isRussianUi ? 'Группировка глав' : 'Chapter grouping'}
+                    aria-hidden={!modeMenuOpen}
+                    className={`mt-1 flex w-full flex-col items-center gap-1 transition-all duration-200 ${
+                      modeMenuOpen
+                        ? 'pointer-events-auto translate-y-0 opacity-100'
+                        : 'pointer-events-none -translate-y-2 opacity-0'
+                    }`}
+                  >
+                    {modeTabs.map(([mode, , full], idx) => {
+                      const active = storyMode === mode;
+                      const Icon =
+                        mode === 'line' ? Waypoints : mode === 'order' ? ListOrdered : CalendarDays;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          aria-label={full}
+                          title={full}
+                          tabIndex={modeMenuOpen ? 0 : -1}
+                          onClick={() => changeMode(mode)}
+                          style={{
+                            transitionDelay: modeMenuOpen ? `${idx * 45 + 30}ms` : '0ms',
+                          }}
+                          className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-all duration-200 ${
+                            active
+                              ? 'bg-white text-[#111418] shadow-[0_4px_14px_rgba(255,255,255,0.28)]'
+                              : 'bg-white/[0.04] text-white/65 hover:bg-white/10 hover:text-white active:scale-95'
+                          } ${
+                            modeMenuOpen
+                              ? 'translate-y-0 scale-100 opacity-100'
+                              : '-translate-y-1.5 scale-75 opacity-0'
+                          }`}
+                        >
+                          <Icon
+                            className="h-[17px] w-[17px]"
+                            strokeWidth={active ? 2.3 : 1.9}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Тумблер режима (десктоп): годы, сюжетные линии или порядок чтения */}
           {storyMode !== 'map' && (
           <div
-            className="relative flex h-9 items-center rounded-full bg-white/95 p-0.5 text-[#141618] shadow-[0_6px_20px_rgba(0,0,0,0.6)]"
+            className="relative hidden h-9 items-center rounded-full bg-white/95 p-0.5 text-[#141618] shadow-[0_6px_20px_rgba(0,0,0,0.6)] sm:flex"
             role="tablist"
             aria-label={isRussianUi ? 'Группировка глав' : 'Chapter grouping'}
           >
             {(() => {
-              const tabs: Array<[StoryMode, string, string]> = isRussianUi
-                ? [
-                    ['year', 'Годы', 'Годы'],
-                    ['line', 'Линии', 'Сюжетные линии'],
-                    ['order', 'Порядок', 'Порядок чтения'],
-                  ]
-                : [
-                    ['year', 'Years', 'Years'],
-                    ['line', 'Lines', 'Storylines'],
-                    ['order', 'Order', 'Order'],
-                  ];
-              const index = Math.max(0, tabs.findIndex(([mode]) => mode === storyMode));
+              const index = Math.max(0, modeTabs.findIndex(([mode]) => mode === storyMode));
               return (
                 <>
                   <span
@@ -2865,7 +2979,7 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                     className="absolute inset-y-0.5 left-0.5 w-[calc(33.333%-2px)] rounded-full bg-[#141618] transition-transform duration-200 ease-out"
                     style={{ transform: `translateX(${index * 100}%)` }}
                   />
-                  {tabs.map(([mode, short, full]) => {
+                  {modeTabs.map(([mode, short, full]) => {
                     const active = storyMode === mode;
                     return (
                       <button
@@ -2874,12 +2988,12 @@ export const MainThemeStoryView: React.FC<MainThemeStoryViewProps> = ({
                         role="tab"
                         aria-selected={active}
                         onClick={() => changeMode(mode)}
-                        className={`relative z-10 w-[56px] cursor-pointer text-center text-[10px] font-bold uppercase tracking-[0.06em] transition-colors sm:w-[108px] sm:text-[11px] sm:tracking-[0.08em] ${
+                        className={`relative z-10 w-[108px] cursor-pointer text-center text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
                           active ? 'text-white' : 'text-[#141618]/70 hover:text-[#141618]'
                         }`}
                       >
-                        <span className="sm:hidden">{short}</span>
                         <span className="hidden sm:inline">{full}</span>
+                        <span className="sr-only sm:hidden">{short}</span>
                       </button>
                     );
                   })}
