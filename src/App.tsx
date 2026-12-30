@@ -15,6 +15,7 @@ import STORY_TITLES_RU from './data/storyTitlesRu.json';
 import { Analytics } from '@vercel/analytics/react';
 import { SpeedInsights } from '@vercel/speed-insights/react';
 import { useReadingProgress } from './hooks/useReadingProgress';
+import { recoverFromChunkLoadError } from './utils/appUpdate';
 import { useTranslationState } from './hooks/useTranslationState';
 import { usePageMeta } from './hooks/usePageMeta';
 import { UpdateManager } from './components/UpdateManager';
@@ -32,35 +33,51 @@ const AppRouter = platform.kind === 'web' ? BrowserRouter : HashRouter;
 
 // Крупные экраны грузим отдельными чанками: главная не тянет движок читалки,
 // архив оперативников и переводчик, пока они реально не понадобятся.
-const ChapterSelector = React.lazy(() =>
+// Если после деплоя старый таб просит уже удалённый чанк — один раз
+// перезагружаем страницу в обход кэша вместо экрана критического сбоя.
+function lazyWithReload<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return React.lazy(() =>
+    loader().catch((error) => {
+      if (recoverFromChunkLoadError(error)) {
+        // Ждём перезагрузки страницы, не показывая ошибку.
+        return new Promise<{ default: T }>(() => {});
+      }
+      throw error;
+    })
+  );
+}
+
+const ChapterSelector = lazyWithReload(() =>
   import('./components/ChapterSelector').then((m) => ({ default: m.ChapterSelector }))
 );
-const StoryViewer = React.lazy(() =>
+const StoryViewer = lazyWithReload(() =>
   import('./components/StoryViewer').then((m) => ({ default: m.StoryViewer }))
 );
-const MainThemeStoryView = React.lazy(() =>
+const MainThemeStoryView = lazyWithReload(() =>
   import('./components/MainThemeStoryView').then((m) => ({ default: m.MainThemeStoryView }))
 );
-const OperatorArchivePage = React.lazy(() =>
+const OperatorArchivePage = lazyWithReload(() =>
   import('./components/OperatorArchivePage').then((m) => ({ default: m.OperatorArchivePage }))
 );
-const IntegratedStrategiesPage = React.lazy(() =>
+const IntegratedStrategiesPage = lazyWithReload(() =>
   import('./components/IntegratedStrategiesPage').then((m) => ({
     default: m.IntegratedStrategiesPage,
   }))
 );
-const ReclamationAlgorithmView = React.lazy(() =>
+const ReclamationAlgorithmView = lazyWithReload(() =>
   import('./components/ReclamationAlgorithmView').then((m) => ({
     default: m.ReclamationAlgorithmView,
   }))
 );
-const LegalPage = React.lazy(() =>
+const LegalPage = lazyWithReload(() =>
   import('./components/LegalPage').then((m) => ({ default: m.LegalPage }))
 );
-const StoragePage = React.lazy(() =>
+const StoragePage = lazyWithReload(() =>
   import('./components/StoragePage').then((m) => ({ default: m.StoragePage }))
 );
-const CommunicationChannelPage = React.lazy(() =>
+const CommunicationChannelPage = lazyWithReload(() =>
   import('./components/CommunicationChannelPage').then((m) => ({
     default: m.CommunicationChannelPage,
   }))

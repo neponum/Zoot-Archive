@@ -22,8 +22,11 @@ import { isReaderRoute } from './storyRoutes';
 
 const BUILD_META = 'meta[name="app-build"]';
 const APPLIED_KEY = 'rhodes-applied-build';
+const CHUNK_RELOAD_KEY = 'rhodes-chunk-reload';
 const CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const MIN_CHECK_GAP_MS = 60 * 1000;
+const CHUNK_ERROR_RE =
+  /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed|loading chunk [^ ]+ failed|chunkloaderror/i;
 
 let lastCheck = 0;
 let checking: Promise<boolean> | null = null;
@@ -95,6 +98,61 @@ async function clearAllCaches() {
   } catch {
     /* Cache Storage может быть недоступен */
   }
+}
+
+/**
+ * Свежая перезагрузка в обход старых service worker и Cache Storage.
+ * Нужна, когда после деплоя старый чанк уже удалён с сервера.
+ */
+export async function forceFreshReload(tag = 'fresh'): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (platform.kind !== 'web') {
+    window.location.reload();
+    return;
+  }
+  try {
+    const registrations = await navigator.serviceWorker?.getRegistrations?.();
+    await Promise.all((registrations ?? []).map((registration) => registration.unregister()));
+  } catch {
+    /* service worker мог быть уже снят */
+  }
+  await clearAllCaches();
+  const url = new URL(window.location.href);
+  url.searchParams.set('_v', `${tag}-${Date.now()}`);
+  window.location.replace(url.toString());
+}
+
+/** Ошибка загрузки lazy-чанка после обновления сайта. */
+export function isChunkLoadError(error: unknown): boolean {
+  if (!error) return false;
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return CHUNK_ERROR_RE.test(message);
+}
+
+/**
+ * Однократное восстановление после неудачной загрузки lazy-чанка.
+ * Старый открытый таб держит имена чанков прошлой сборки, которых уже нет
+ * на сервере; снимаем старый кэш и перезагружаем страницу со свежим HTML.
+ */
+export function recoverFromChunkLoadError(error: unknown): boolean {
+  if (!isChunkLoadError(error)) return false;
+  if (platform.kind !== 'web' || typeof window === 'undefined') return false;
+  const key = window.location.pathname;
+  try {
+    const raw = sessionStorage.getItem(CHUNK_RELOAD_KEY);
+    if (raw) {
+      const last = JSON.parse(raw) as { key?: string; at?: number };
+      if (last.key === key && Date.now() - (last.at ?? 0) < 15000) return false;
+    }
+    sessionStorage.setItem(
+      CHUNK_RELOAD_KEY,
+      JSON.stringify({ key, at: Date.now() })
+    );
+  } catch {
+    /* приватный режим — всё равно попробуем один раз */
+  }
+  void forceFreshReload('chunk');
+  return true;
 }
 
 /**

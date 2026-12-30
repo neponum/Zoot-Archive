@@ -15,6 +15,7 @@ import {
   checkUpdateOnPageLoad,
   markUpdateAvailable,
   maybeApplyPendingUpdate,
+  recoverFromChunkLoadError,
   startUpdateWatcher,
 } from './utils/appUpdate';
 import { isReaderRoute } from './utils/storyRoutes';
@@ -22,6 +23,13 @@ import { isReaderRoute } from './utils/storyRoutes';
 // Поддомены operators/terminal/terra/translation открывают свой раздел
 // ещё до монтирования React — без вспышки главной страницы.
 applySubdomainRedirect();
+
+// Событие Vite, когда не удалось предзагрузить/загрузить динамический чанк
+// (например, после деплоя у старого открытого таба).
+window.addEventListener('vite:preloadError', (event) => {
+  const payload = (event as Event & { payload?: unknown }).payload;
+  if (recoverFromChunkLoadError(payload)) event.preventDefault();
+});
 
 // Курсор из PC-версии игры (mouse/pc_mouse_mgr). Включается по умолчанию
 // на устройствах с точным указателем (медиа-запрос в index.css отсекает тач).

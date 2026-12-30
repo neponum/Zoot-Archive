@@ -1,5 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RotateCcw, Home, RefreshCw, Copy, Check, ChevronDown, ChevronUp, Terminal } from 'lucide-react';
+import { forceFreshReload, isChunkLoadError } from '../utils/appUpdate';
 
 export interface ErrorBoundaryProps {
   children: ReactNode;
@@ -45,6 +46,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   private handleReset = (): void => {
+    // Lazy-компонент кэширует отклонённый промис загрузки чанка, поэтому
+    // повторный рендер без перезагрузки страницы не поможет.
+    if (isChunkLoadError(this.state.error)) {
+      void forceFreshReload('retry');
+      return;
+    }
     if (this.props.onReset) {
       try {
         this.props.onReset();
@@ -66,6 +73,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   };
 
   private handleReload = (): void => {
+    if (isChunkLoadError(this.state.error)) {
+      void forceFreshReload('reload');
+      return;
+    }
     window.location.reload();
   };
 
@@ -141,7 +152,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
             {/* User-facing description */}
             <p className="text-sm text-zinc-300 mb-6 leading-relaxed">
-              {fallbackMessage} Вы можете повторить операцию, вернуться на начальный экран или перезапустить приложение.
+              {isChunkLoadError(this.state.error)
+                ? 'Сайт обновился, и часть файлов старой версии больше недоступна. Нажмите «Перезагрузить», чтобы загрузить свежую версию.'
+                : `${fallbackMessage} Вы можете повторить операцию, вернуться на начальный экран или перезапустить приложение.`}
             </p>
 
             {/* Action Bar */}
