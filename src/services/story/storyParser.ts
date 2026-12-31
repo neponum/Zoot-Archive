@@ -1058,13 +1058,39 @@ export class StoryParser {
           originalTag: original
         };
 
-      case 'emoji':
-      case 'stickertween':
-      case 'timersticker':
+      case 'stickertween': {
+        // `[stickertween]` — анимация уже показанного стикера (прозрачность
+        // или сдвиг), а не новая реплика. Без текста превращать её не во что:
+        // подстановка `id` выводила на экран «stA» и вешала плеер на ожидании
+        // клика (линия 752 в `level_act55side_07_end`).
+        if (!params.text) {
+          return { type: 'unknown', originalTag: original };
+        }
         return {
           type: 'sticker',
           id: params.id,
-          text: params.text || params.emoji || params.id,
+          text: params.text,
+          x: params.x ? parseFloat(params.x) : undefined,
+          y: params.y ? parseFloat(params.y) : undefined,
+          size: params.size ? parseFloat(params.size) : undefined,
+          duration: this.parseTimeParam(params.duration, params.time),
+          block: params.block === 'true',
+          originalTag: original
+        };
+      }
+
+      case 'emoji':
+      case 'timersticker':
+        // `emoji` — пузырь выражения у персонажа, `timersticker` — служебный
+        // таймер. Это не текстовые стикеры: их внутренние имена не должны
+        // попадать на экран как реплика и останавливать чтение.
+        if (!params.text) {
+          return { type: 'unknown', originalTag: original };
+        }
+        return {
+          type: 'sticker',
+          id: params.id,
+          text: params.text,
           x: params.x ? parseFloat(params.x) : undefined,
           y: params.y ? parseFloat(params.y) : undefined,
           size: params.size ? parseFloat(params.size) : undefined,
