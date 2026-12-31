@@ -1155,16 +1155,16 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                 if (processToken.current !== token) return;
               }
               if (url) {
-                currentBgmRef.current = { url, volume: line.volume || 0.5, introUrl, assetName: line.assetName, introAssetName: line.introAssetName };
+                currentBgmRef.current = { url, volume: line.volume ?? 0.5, introUrl, assetName: line.assetName, introAssetName: line.introAssetName };
                 if (line.delay && !isSkipping) {
                   // Отложенный запуск живёт до смены сцены (clearSceneTimers),
                   // а не до следующей реплики: иначе звук терялся при листании.
                   const t = setTimeout(() => {
-                    audioManager.playBGM(url, line.volume || 0.5, 1000, introUrl, line.assetName, line.introAssetName);
+                    audioManager.playBGM(url, line.volume ?? 0.5, 1000, introUrl, line.assetName, line.introAssetName);
                   }, line.delay * 1000);
                   activeAudioTimeoutsRef.current.push(t);
                 } else {
-                  audioManager.playBGM(url, line.volume || 0.5, 1000, introUrl, line.assetName, line.introAssetName);
+                  audioManager.playBGM(url, line.volume ?? 0.5, 1000, introUrl, line.assetName, line.introAssetName);
                 }
               }
             }
@@ -1186,7 +1186,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                      dispatch({ type: 'SET_BLOCKING', payload: true });
                      if (!await waitForCompletion(line.delay)) return;
                      if (processToken.current !== token) return;
-                     const playPromise = audioManager.playSFX(url, line.volume || 1, line.loop || false, line.channel);
+                     const playPromise = audioManager.playSFX(url, line.volume ?? 1, line.loop || false, line.channel);
                      await Promise.race([playPromise, waitForCompletion(line.duration || 0.15)]);
                      if (processToken.current === token) {
                        dispatch({ type: 'SET_BLOCKING', payload: false });
@@ -1197,12 +1197,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                     // loop-звук (дыхание Натальи) оставался до конца главы.
                     const t = setTimeout(() => {
                       untrackDelayedSfx(line.channel, t);
-                      audioManager.playSFX(url, line.volume || 1, line.loop || false, line.channel);
+                      audioManager.playSFX(url, line.volume ?? 1, line.loop || false, line.channel);
                     }, line.delay * 1000);
                     trackDelayedSfx(line.channel, t);
                   }
                 } else {
-                  const playPromise = audioManager.playSFX(url, line.volume || 1, line.loop || false, line.channel);
+                  const playPromise = audioManager.playSFX(url, line.volume ?? 1, line.loop || false, line.channel);
                   if (line.block && !isSkipping) {
                     dispatch({ type: 'SET_BLOCKING', payload: true });
                     await Promise.race([playPromise, waitForCompletion(line.duration || 0.15)]);
@@ -1218,7 +1218,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             if (line.assetName) {
               const url = await getAudioUrl('voice', line.assetName);
               if (processToken.current !== token) return;
-              if (url) audioManager.playVoice(url, line.volume || 1);
+              if (url) audioManager.playVoice(url, line.volume ?? 1);
             }
             break;
 
