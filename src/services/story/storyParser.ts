@@ -1060,10 +1060,27 @@ export class StoryParser {
 
       case 'stickertween': {
         // `[stickertween]` — анимация уже показанного стикера (прозрачность
-        // или сдвиг), а не новая реплика. Без текста превращать её не во что:
-        // подстановка `id` выводила на экран «stA» и вешала плеер на ожидании
-        // клика (линия 752 в `level_act55side_07_end`).
+        // или сдвиг), а не новая реплика. Без текста подстановка `id` выводила
+        // на экран «stA» и вешала плеер на ожидании клика (act55side_07_end).
         if (!params.text) {
+          // Гашение (`afrom=1 → ato=0`) снимает стикер. Иначе несколько
+          // реплик с `multi=true` в одном месте (воспоминания в
+          // act55side_10_beg) оставались висеть и накладывались друг на друга.
+          const fadesOut =
+            params.ato !== undefined && parseFloat(params.ato) === 0;
+          if (fadesOut && params.id) {
+            return {
+              type: 'sticker',
+              id: params.id,
+              duration: this.parseTimeParam(
+                params.aduration,
+                params.pduration,
+                params.duration
+              ),
+              block: params.block === 'true',
+              originalTag: original
+            };
+          }
           return { type: 'unknown', originalTag: original };
         }
         return {
